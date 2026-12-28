@@ -1,0 +1,87 @@
+# Slagfront
+
+**Mine metal, harvest energy, and bury the enemy Commander in robots.**
+
+Slagfront is a real-time strategy game that runs in your browser. Raise an economy, build an army of walkers, tanks, aircraft and ships, and fight the computer or your friends.
+
+![A fortified gun platform under attack on Metal Heart](docs/screenshot.jpg)
+
+## What's in it
+
+- **An economy that flows.** Metal and energy stream in and out every second. Spend faster than you earn and everything you own slows down together.
+- **Two factions**, each with 34 units and 30 buildings. The Accord is fast, light and cheap. The Dominion is slow, armoured and hits hard.
+- **Land, sea and air**, with advanced factories that unlock heavier machines.
+- **Radar that matters.** Towers, vehicles, walkers and planes extend your view, and guided missiles hit what your radar can track. Jammers hide you.
+- **Very big guns.** Long-range siege cannon, nuclear missiles, and the interceptors that stop them.
+- **Wreckage worth fighting over.** Reclaim the dead for metal after every battle.
+- **Six maps**, from forest passes and coral islands to a lava field and Metal Heart, a world made entirely of metal.
+- **Skirmish** against up to three computer armies on easy, normal or hard. Battles save themselves so you can carry on later.
+- **Online play** for up to four. Host a game, share the code, and rejoin if your connection drops.
+
+![A growing base on Metal Heart](docs/base.jpg)
+
+![Five of the other battlefields, and the radar units](docs/maps.jpg)
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 20 or newer.
+
+```sh
+npm install
+npm run dev      # http://localhost:5173, hot reload, multiplayer server included
+npm test         # simulation, combat, lockstep and live-server tests
+npm run build && npm start   # production: one process on http://localhost:8080
+```
+
+The game draws every screen refresh up to about 60 a second. **Menu → Battery saver** halves that and reduces rendering resolution. **Glow effects** can be turned off separately. The main menu and an idle paused skirmish stop drawing. A hidden online game queues server turns and catches up on return. [See the measurements and screenshots](docs/rendering.md).
+
+`PORT` changes the port. `REJOIN_GRACE_MS` sets how long a dropped player's seat is held (default 60000).
+
+## How to play
+
+1. Select your Commander and put **Metal Extractors** on the grey deposits nearby.
+2. Build **Solar Collectors**, or **Wind Generators** if the map is windy.
+3. Build a **Walker Plant** or **Vehicle Plant**, then make two or three construction units.
+4. Expand to more deposits. Steam vents, shown as orange triangles on the small map, take a **Geothermal Plant**.
+5. Hold your ground with towers, then push with an army. Protect your Commander: by default, losing it loses the game.
+
+| Control | Action |
+| --- | --- |
+| Left-click, drag | Select |
+| Right-click | Move, attack, help build, reclaim |
+| Shift | Queue orders, or drag a row of buildings |
+| Wheel, arrow keys, middle-drag | Zoom and move the camera |
+| A, W, P, G | Attack, assault-move, patrol, guard |
+| Ctrl+1–9, then 1–9 | Set and recall groups |
+| Space | Pause a skirmish |
+
+**How to play** in the main menu has the full list.
+
+## Host it
+
+One small Node process serves both the game and multiplayer over a single port. It needs WebSocket support and must run as **one instance** because rooms live in memory. The `Dockerfile` works on any container host. A restart ends matches in progress.
+
+## How it fits together
+
+| Path | What it does |
+| --- | --- |
+| `src/sim/` | The whole game, with no rendering or browser calls. Deterministic: same seed and commands, same battle |
+| `src/sim/defs.js` | Every unit, cost and weapon. Balance changes go here |
+| `src/sim/map.js` | Battlefield recipes. Add a map by adding an entry |
+| `src/sim/ai.js` | The computer opponent |
+| `src/render/`, `src/ui/` | Three.js graphics, units built in code, scanned ground and scenery materials, interface, synthesised sound |
+| `src/net/`, `server/` | Lockstep multiplayer. The server relays numbered turns and never simulates |
+
+Two rules keep online games in sync. Inside `src/sim/`, use `math.js` rather than `Math.sin`, `Math.random`, `Math.hypot` and similar (a test enforces this). Never change simulation state from the renderer or interface; send a command instead.
+
+Because every client simulates the full battle, a modified client could reveal the map. It cannot give orders to another player's units.
+
+`node test/play.mjs <dir>` plays a game with a real mouse and saves screenshots (needs `npm run build` and `PORT=8099 npm start`).
+
+`node test/turtle.mjs <map> <seed> <easy|normal|hard>` plays the classic turtle (towers, advanced plant, one big push of heavy tanks) against the computer and prints how it went. Easy is meant to lose to it.
+
+`node test/resume.mjs <dir> [firefox]` checks autosave, reload and Continue the same way. Skirmishes save to the browser every 30 seconds, and on pause or page close.
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE). Units, buildings, maps and sound were made for this project and are generated in code. Ground, sky, rock and leaf scans are public domain (CC0) from [Poly Haven](https://polyhaven.com); see [the credits](public/scans/CREDITS.md). The Saira Condensed typeface is used under the SIL Open Font License.
