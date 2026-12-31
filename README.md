@@ -15,7 +15,7 @@ Slagfront is a real-time strategy game that runs in your browser. Raise an econo
 - **Very big guns.** Long-range siege cannon, nuclear missiles, and the interceptors that stop them.
 - **Wreckage worth fighting over.** Reclaim the dead for metal after every battle.
 - **Six maps**, from forest passes and coral islands to a lava field and Metal Heart, a world made entirely of metal. Each also comes in a large size with more than twice the ground.
-- **High ground you can read.** Hills are flat-topped plateaus with sheer cliffs. Tanks go up by the ramps.
+- **High ground you can read.** Hills are flat-topped plateaus with sheer cliffs. Tanks go up by the ramps. From the top, guns reach further and radar sees over the next ridge. At the bottom, hills block radar and shots.
 - **Mouse or touch.** Play on a computer, tablet or phone.
 - **Skirmish** against up to three computer armies on easy, normal or hard. Battles save themselves so you can carry on later.
 - **Online play** for up to four. Host a game, share the code, and rejoin if your connection drops.

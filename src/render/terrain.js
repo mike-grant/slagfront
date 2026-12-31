@@ -29,7 +29,7 @@ function noiseTex() {
 export const fogU = { fogTex: { value: null }, mapSize: { value: 1 }, reveal: { value: 0 }, noise: { value: null }, wt: { value: 0 }, cloud: { value: 0.4 } };
 export const FOG_GLSL = `uniform sampler2D fogTex,noise;uniform float mapSize,reveal,wt,cloud;
 float cloudAt(vec2 w){return smoothstep(.42,.66,texture2D(noise,w*.0042+vec2(wt*.0011,wt*.0006)).r);}
-vec3 applyFog(vec3 c,vec2 w){c*=1.-cloud*cloudAt(w);vec2 f=texture2D(fogTex,w/mapSize).rg;float seen=max(f.g,reveal),los=max(f.r,reveal);float g=dot(c,vec3(.3,.55,.15));return mix(mix(c,vec3(g)*vec3(.8,.95,1.15),.55)*.36,c,los)*seen;}`;
+vec3 applyFog(vec3 c,vec2 w){c*=1.-cloud*cloudAt(w);vec3 f=texture2D(fogTex,w/mapSize).rgb;float seen=max(f.g,reveal),los=max(f.r,reveal);float g=dot(c,vec3(.3,.55,.15));return mix(mix(c,vec3(g)*vec3(.8,.95,1.15),.55)*.36,c,los)*seen+vec3(.02,.13,.19)*f.b;}`;
 // Adds fog of war to any built-in lit material (instanced or not).
 export function patchFog(mat, extra, key) {
   mat.onBeforeCompile = s => {

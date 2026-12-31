@@ -75,7 +75,7 @@ bld('avplant', ['Advanced Vehicle Plant'], 'Level 2 vehicles.', { fp: 7, tier: 2
 bld('aaplant', ['Advanced Aircraft Plant'], 'Level 2 aircraft.', { fp: 7, tier: 2, m: 2300, e: 18000, bt: 19000, hp: 3300, h: 3, bp: 300, factory: 1, mStore: 200, eStore: 200, builds: ['aacon', 'aradar', 'gunship', 'hbomber'] });
 
 // ---- intel & defence -----------------------------------------------------
-bld('radar', ['Radar Tower'], 'Shows enemies as blips far beyond sight.', { fp: 2, m: 55, e: 560, bt: 1150, hp: 100, h: 5, radar: 62, eUse: 4, sight: 24, onoff: 1 });
+bld('radar', ['Radar Tower'], 'Shows enemies as blips far beyond sight. Hills block it, so build it high.', { fp: 2, m: 55, e: 560, bt: 1150, hp: 100, h: 5, radar: 62, eUse: 4, sight: 24, onoff: 1 });
 bld('jammer', ['Radar Jammer'], 'Hides nearby friendly units from enemy radar.', { fp: 2, m: 115, e: 2300, bt: 3000, hp: 130, h: 4, jam: 24, eUse: 20, sight: 12, onoff: 1 });
 bld('ltower', ['Lantern', 'Brazier'], 'Light laser tower. Great value early on.', { fp: 2, m: 260, e: 2500, bt: 2700, hp: 1350, h: 3.4, sight: 27, weapons: [beam(26, 78, 0.85, { col: 0xff4030 })] }, { hp: 1550, weapons: [beam(25, 90, 0.95)] });
 bld('htower', ['Lighthouse', 'Furnace'], 'Heavy laser tower. Uses energy to fire.', { fp: 3, m: 580, e: 5400, bt: 7600, hp: 2900, h: 4, sight: 30, weapons: [beam(38, 260, 1.6, { col: 0x4dff6a, w: 0.24, eCost: 60, turn: 2.6 })] }, { hp: 3300 });
@@ -88,7 +88,7 @@ bld('siege', ['Long Tom', 'Pile Driver'], 'Strategic cannon. Shells bases from a
 bld('silo', ['Equinox', 'Last Shift'], 'Assembles nuclear missiles, then waits for your order.', { fp: 7, tier: 2, m: 5200, e: 68000, bt: 75000, hp: 5000, h: 2, sight: 14, stock: { m: 1200, e: 45000, t: 100, max: 5 }, weapons: [{ k: 'nuke', range: 9999, dmg: 9000, aoe: 20, reload: 3, speed: 17, manual: true, col: 0xffffff, turn: 9 }], boom: { dmg: 2500, aoe: 12, big: 2.4 } });
 bld('antinuke', ['Umbrella', 'Firewall'], 'Automatically intercepts nukes headed for its area.', { fp: 5, tier: 2, m: 1500, e: 32000, bt: 32000, hp: 3500, h: 2, sight: 16, anti: 90, stock: { m: 250, e: 9000, t: 45, max: 6 } });
 
-bld('lradar', ['Long-Range Radar'], 'Twice the reach of a radar tower, and sees through jamming nearby.', { fp: 3, tier: 2, m: 420, e: 7500, bt: 9000, hp: 700, h: 6.5, radar: 125, pierce: 62, eUse: 25, sight: 28, onoff: 1 });
+bld('lradar', ['Long-Range Radar'], 'Twice the reach of a radar tower, and sees through jamming nearby. Hills block it, so build it high.', { fp: 3, tier: 2, m: 420, e: 7500, bt: 9000, hp: 700, h: 6.5, radar: 125, pierce: 62, eUse: 25, sight: 28, onoff: 1 });
 bld('battery', ['Meteor', 'Boilermaker'], 'Homing missiles that hunt anything your radar tracks, over hills and out of sight. Useless without radar cover.', { fp: 4, tier: 2, m: 1500, e: 15000, bt: 21000, hp: 3000, h: 3, sight: 20, weapons: [msl(110, 430, 5.5, { guided: 1, needLock: 1, cruise: 13, aoe: 3, speed: 24, track: 0.14, eCost: 150, minRange: 16, turn: 1.8, scale: 1.9 })] });
 
 // ---- walkers ---------------------------------------------------------------
