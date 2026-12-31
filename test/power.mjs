@@ -91,7 +91,7 @@ function install() {
   };
 }
 
-// Narrow a run with BROWSER=chromium WIDTH=1440 SCENES=base,battle MAP=mesas.
+// Narrow a run with BROWSER=chromium WIDTH=1440 SCENES=base,battle.
 const only = (k, v) => !process.env[k] || process.env[k].split(',').includes(String(v));
 for (const kind of [chromium, firefox].filter(k => only('BROWSER', k.name()))) {
   const b = await kind.launch(kind === chromium ? { args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] } : {});

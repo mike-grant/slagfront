@@ -10,7 +10,7 @@ import { MAPS } from '../src/sim/map.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const TURN_MS = 100, GRACE = +(process.env.REJOIN_GRACE_MS || 60000), MAX_ROOMS = 200, MAX_CONNS = 600, MAX_LOG = 16e6, MAX_ALL_LOGS = 256e6, MAX_TURN_BYTES = 12000; // log limits are in bytes
-const TYPES = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.glb': 'model/gltf-binary', '.hdr': 'image/vnd.radiance', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+const TYPES = { '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.glb': 'model/gltf-binary', '.hdr': 'image/vnd.radiance', '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
 
 // Rebuild a command from known flat fields, so nothing nested or oversized is ever stored or relayed.
 export function cleanCommand(c) {

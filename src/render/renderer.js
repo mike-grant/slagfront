@@ -148,6 +148,8 @@ export class Renderer {
     this.fancy = localStorage.taGfx !== '0';
     this.cam = new THREE.PerspectiveCamera(32, 1, 1, 900); this.focus = new THREE.Vector3(50, 0, 50); this.dist = 62; this.distT = 62; this.shake = 0; this.tilt = 0.82; this.yaw = 0;
     this.ray = new THREE.Raycaster(); this.time = 0; this.sound = null;
+    // Phones drop the graphics context when the page is put away. Rebuild the scene when it returns.
+    canvas.addEventListener('webglcontextrestored', () => { if (this.world) { const { focus, dist, distT } = this; this.load(this.world, this.me); Object.assign(this, { focus, dist, distT }); this.invalidate?.(); } });
     // Browsers that report the battery let Auto step down when the charger is out.
     navigator.getBattery?.().then(b => { const f = () => { this.unplugged = !b.charging; if (this.want === 'auto') this.resize(); }; b.addEventListener('chargingchange', f); f(); }, () => {});
   }
@@ -407,8 +409,12 @@ function scorchTex() {
 }
 
 // Build-menu portraits, rendered from the real models.
+const studio = new Map(); let booth = null; // one shared context: browsers only allow a handful
 export function portraits(color) {
-  const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(112, 112); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.3;
+  if (!studio.has(color)) studio.set(color, takePortraits(color)); return studio.get(color);
+}
+function takePortraits(color) {
+  const r = booth ||= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setSize(112, 112); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.3;
   const cache = new Map(), s = new THREE.Scene(); s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.7; const l = new THREE.DirectionalLight(0xfff0d8, 3); l.position.set(-4, 7, 3); s.add(l); const cam = new THREE.PerspectiveCamera(26, 1, 0.1, 100), old = fogU.reveal.value;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.3, roughness: 0.4 });
   return id => {

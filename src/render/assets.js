@@ -40,7 +40,7 @@ export const props = () => once('props', async () => {
   bark.wrapS = bark.wrapT = THREE.RepeatWrapping; const mesh = {};
   // Normalise every scan: centred on its footprint, resting on the ground, one unit across.
   names.forEach((n, i) => {
-    const scene = g[i].scene; scene.updateMatrixWorld(true); const all = []; scene.traverse(o => { if (o.isMesh && !(/_LOD\d$/i.test(o.name) && !/_LOD2$/i.test(o.name))) all.push(o); }); // some scans hold every level of detail at once
+    const scene = g[i].scene; scene.updateMatrixWorld(true); let all = []; scene.traverse(o => { if (o.isMesh) all.push(o); }); if (all.some(o => /_LOD2$/i.test(o.name))) all = all.filter(o => !/_LOD[^2]$/i.test(o.name)); // some scans hold every level of detail at once
     const list = n === 'rock_moss_set_01' ? all.map(o => [o]) : [all];
     list.forEach((ms, k) => { const box = new THREE.Box3(), out = ms.map(o => { const q = o.geometry.clone().applyMatrix4(o.matrixWorld); q.deleteAttribute('color'); q.computeBoundingBox(); box.union(q.boundingBox); return { geo: q, map: o.material.map, nor: o.material.normalMap }; }); const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()), f = 1 / Math.max(s.x, s.z); for (const q of out) q.geo.translate(-c.x, -box.min.y, -c.z).scale(f, f, f); mesh[n + (list.length > 1 ? '_' + k : '')] = out; });
   });
