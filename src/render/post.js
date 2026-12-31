@@ -8,9 +8,11 @@ const GRADE = { // [shadow tint, highlight tint, saturation, contrast]
   tropic: [[0.0, 0.014, 0.026], [1.03, 1.0, 0.95], 1.1, 1.06], lava: [[0.014, 0.0, 0.018], [1.06, 0.98, 0.9], 1.08, 1.1], metal: [[0.0, 0.023, 0.061], [1.04, 1.0, 0.98], 1.1, 1.14],
 };
 
+// The compact HDR format needs an extension that some phones lack. Without it, use the next best buffer.
+const hdr = r => { const gl = r.getContext(); return gl.getExtension('EXT_color_buffer_float') ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : gl.getExtension('EXT_color_buffer_half_float') ? { type: THREE.HalfFloatType } : { type: THREE.UnsignedByteType }; };
 export class Post {
   constructor(r, cam) {
-    this.r = r; this.cam = cam; this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
+    this.r = r; this.cam = cam; this.rt = new THREE.WebGLRenderTarget(4, 4, { ...hdr(r), samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
     this.aoRT = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: false });
     this.ao = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { d: { value: this.rt.depthTexture }, P: { value: new THREE.Matrix4() }, I: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() } }, vertexShader: VS, fragmentShader: `
       precision highp float;varying vec2 v;uniform sampler2D d;uniform mat4 P,I;uniform vec2 px;
@@ -27,7 +29,7 @@ export class Post {
     this.quad = new FullScreenQuad(this.ao);
     // Keep the bloom pyramid small. Filter out ordinary daylight before
     // downsampling so a tracer can glow without washing out the entire field.
-    this.glow = Array.from({ length: 4 }, () => new THREE.WebGLRenderTarget(2, 2, { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, depthBuffer: false }));
+    this.glow = Array.from({ length: 4 }, () => new THREE.WebGLRenderTarget(2, 2, { ...hdr(r), depthBuffer: false }));
     this.down = new THREE.ShaderMaterial({
       depthWrite: false, depthTest: false, vertexShader: VS,
       uniforms: { src: { value: null }, stepUV: { value: new THREE.Vector2() }, threshold: { value: 0 } },

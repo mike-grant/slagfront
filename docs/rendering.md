@@ -4,6 +4,16 @@ Production builds on the same Mac, plugged in. Each cell shows an earlier build 
 
 > **Update, 28 December 2026.** The 30 fps cap measured below was replaced. 30 does not divide evenly into a 50 Hz screen, so frames were held for 20 ms, then 40 ms, which looked like lag. The game now measures the screen and draws on a whole number of refreshes: every one up to about 60 a second, or half that in battery saver. Shadows follow every second frame. In the Firefox ultrawide battle (377 units, 50 Hz) the original build ran at 38 fps and 22.0 GPU W, the 30 fps cap at 3.0 W, and the current build at a steady 50 fps and 3.9 W. Single short runs while other apps were open.
 
+> **Update, 31 December 2026.** Carved terrain, 4× multisampling, real grass blades and quality levels. Average render time per frame with a late battle on screen, new build against the 28 December one, alternating between them with `test/ab.mjs`:
+>
+> | Graphics | Greenhaven | Painted Mesas |
+> |---|---:|---:|
+> | High | 3.99 → 3.99 ms | 3.11 → 3.73 ms |
+> | Balanced | 4.05 → 2.89 ms | 3.29 → 2.74 ms |
+> | Battery saver, half the frames | 3.98 → 2.26 ms | not measured |
+>
+> `test/power.mjs` at 60 fps on High, two runs each: the battle drew 2.05 and 1.98 → 1.38 and 1.49 GPU W, though its render time rose from about 5.3 to 6.1 ms. The quiet base varied too much between runs to compare (1.19 and 0.65 → 0.50 and 1.07 W). Auto uses Balanced on touch devices and wherever the browser reports battery power; Safari and Firefox do not report it. The tables below predate this and describe the old Battery saver.
+
 ## Work each second
 
 | Browser | Width | Scene | CPU ms/s | Render ms/s¹ | Calls/s | M triangles/s | GPU W² |

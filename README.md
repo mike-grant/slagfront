@@ -14,13 +14,15 @@ Slagfront is a real-time strategy game that runs in your browser. Raise an econo
 - **Radar that matters.** Towers, vehicles, walkers and planes extend your view, and guided missiles hit what your radar can track. Jammers hide you.
 - **Very big guns.** Long-range siege cannon, nuclear missiles, and the interceptors that stop them.
 - **Wreckage worth fighting over.** Reclaim the dead for metal after every battle.
-- **Six maps**, from forest passes and coral islands to a lava field and Metal Heart, a world made entirely of metal.
+- **Six maps**, from forest passes and coral islands to a lava field and Metal Heart, a world made entirely of metal. Each also comes in a large size with more than twice the ground.
+- **High ground you can read.** Hills are flat-topped plateaus with sheer cliffs. Tanks go up by the ramps.
+- **Mouse or touch.** Play on a computer, tablet or phone.
 - **Skirmish** against up to three computer armies on easy, normal or hard. Battles save themselves so you can carry on later.
 - **Online play** for up to four. Host a game, share the code, and rejoin if your connection drops.
 
 ![A growing base on Metal Heart](docs/base.jpg)
 
-![Five of the other battlefields, and the radar units](docs/maps.jpg)
+![The other five battlefields, and the large Greenhaven Pass](docs/maps.jpg)
 
 ## Run it
 
@@ -33,7 +35,7 @@ npm test         # simulation, combat, lockstep and live-server tests
 npm run build && npm start   # production: one process on http://localhost:8080
 ```
 
-The game draws every screen refresh up to about 60 a second. **Menu → Battery saver** halves that and reduces rendering resolution. **Glow effects** can be turned off separately. The main menu and an idle paused skirmish stop drawing. A hidden online game queues server turns and catches up on return. [See the measurements and screenshots](docs/rendering.md).
+The game draws every screen refresh up to about 60 a second. **Menu → Graphics** offers High, Balanced and Battery saver, which halves the frame rate. Auto picks High on a plugged-in computer, and Balanced on touch devices and wherever the browser reports it is running on battery. **Glow effects** can be turned off separately. The main menu and an idle paused skirmish stop drawing. A hidden online game queues server turns and catches up on return. [See the measurements and screenshots](docs/rendering.md).
 
 `PORT` changes the port. `REJOIN_GRACE_MS` sets how long a dropped player's seat is held (default 60000).
 
@@ -57,6 +59,12 @@ The game draws every screen refresh up to about 60 a second. **Menu → Battery 
 
 **How to play** in the main menu has the full list.
 
+### On a phone or tablet
+
+Tap to select, then tap the ground or an enemy to give an order. Drag to move the view, pinch to zoom, and hold then drag to select a group. **Queue** stands in for Shift, and buildings wait for you to press **Build**. Landscape gives you the most room.
+
+To install it, open the hosted game over HTTPS and choose **Add to Home Screen** in the browser's share or main menu. Installed skirmishes still load from the server, so they need a connection to start.
+
 ## Host it
 
 One small Node process serves both the game and multiplayer over a single port. It needs WebSocket support and must run as **one instance** because rooms live in memory. The `Dockerfile` works on any container host. A restart ends matches in progress.
@@ -76,7 +84,7 @@ Two rules keep online games in sync. Inside `src/sim/`, use `math.js` rather tha
 
 Because every client simulates the full battle, a modified client could reveal the map. It cannot give orders to another player's units.
 
-`node test/play.mjs <dir>` plays a game with a real mouse and saves screenshots (needs `npm run build` and `PORT=8099 npm start`).
+`node test/play.mjs <dir>` plays a game with a real mouse, and `node test/touch.mjs <dir>` with fingers on an emulated phone (`SIZE=1180x820` for a tablet). Both save screenshots (needs `npm run build` and `PORT=8099 npm start`).
 
 `node test/turtle.mjs <map> <seed> <easy|normal|hard>` plays the classic turtle (towers, advanced plant, one big push of heavy tanks) against the computer and prints how it went. Easy is meant to lose to it.
 
