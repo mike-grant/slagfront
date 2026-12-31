@@ -40,13 +40,14 @@ function tuft(cell, seed, n = 6) { const k = new Cards(seed); for (let i = 0; i 
 
 export function buildScenery(scene, world, P) {
   const map = world.map, th = map.theme, index = new Map(), made = [], sway = `#include <begin_vertex>\n#ifdef USE_INSTANCING\n{float a=wt*1.4+instanceMatrix[3].x*.7+instanceMatrix[3].z*.5;transformed.xz+=vec2(sin(a),cos(a*.8))*.012*max(0.,position.y)*max(0.,position.y);}\n#endif`;
-  const leaf = patchFog(new THREE.MeshStandardMaterial({ map: P.leaf, alphaMap: P.alpha, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.72, envMapIntensity: 0.9 }), s => {
+  const leaf = patchFog(new THREE.MeshStandardMaterial({ map: P.leaf, alphaMap: P.alpha, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.72, envMapIntensity: 0.9 }), s => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', sway);
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vec3(.10,.12,.05);');
   }, 'leaf');
   const bark = patchFog(new THREE.MeshStandardMaterial({ map: P.bark, roughness: 0.9, color: th === 'tropic' ? 0xffe2b8 : th === 'lava' ? 0x5a5050 : 0xd8c8b4 }), null, 'bark');
   const scan = (q, tint) => patchFog(new THREE.MeshStandardMaterial({ map: q.map, normalMap: q.nor, roughness: 0.9, color: tint }), null, 'scan');
   const old = patchFog(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: th === 'metal' ? 0.6 : 0.1, roughness: 0.6 }), null, 'old');
+  const blade = patchFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), q => { q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', sway.replace('*.012', '*.3')); q.fragmentShader = q.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;'); }, 'blade');
   const pick = { green: ['namaqualand_boulder_05', 'rock_moss_set_01_0', 'rock_moss_set_01_3'], desert: ['namaqualand_boulder_03', 'namaqualand_boulder_05', 'rock_07'], ice: ['namaqualand_boulder_05', 'moon_rock_01', 'rock_09'], tropic: ['namaqualand_boulder_05', 'rock_moss_set_01_1', 'rock_moss_set_01_4'], lava: ['rock_07', 'rock_09', 'moon_rock_01'], metal: ['moon_rock_01', 'rock_09', 'moon_rock_01'] }[th].map(n => P.mesh[n] || P.mesh.rock_07);
   const tint = { green: 0xcfcabc, desert: 0xffe0c4, ice: 0xb8cce0, tropic: 0xe0d8c4, lava: 0x4a4242, metal: 0x56606a }[th], rockMat = pick.map(m => m.map(q => scan(q, tint)));
   const kinds = { // each look is a list of [geometry, material]
@@ -56,7 +57,7 @@ export function buildScenery(scene, world, P) {
   // Instances are grouped into map tiles so anything off screen, or outside the shadow view, is skipped.
   const T = 28, cover = [], emit = (look, items, shadow, far) => {
     const cells = new Map(), parts = Array.isArray(look[0]) ? look : [look]; for (const it of items) { const k = Math.floor(it.x / T) * 64 + Math.floor(it.z / T); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(it); }
-    for (const list of cells.values()) { const ms = parts.map(([g, m]) => { const q = new THREE.InstancedMesh(g, m, list.length); q.castShadow = shadow; q.receiveShadow = true; scene.add(q); made.push(q); if (far) cover.push([q, far]); return q; }); list.forEach((it, i) => { for (const q of ms) { q.setMatrixAt(i, it.m); q.setColorAt(i, it.c); } if (it.id !== undefined) index.set(it.id, [ms, i]); }); for (const q of ms) q.computeBoundingSphere(); }
+    for (const list of cells.values()) { const ms = parts.map(([g, m]) => { const q = new THREE.InstancedMesh(g, m, list.length); q.castShadow = shadow && !(th === 'desert' && g.attributes.position.count > 300 && g.boundingSphere?.radius < 1.6 && parts.length > 1); q.receiveShadow = true; scene.add(q); made.push(q); if (far) cover.push([q, far]); return q; }); list.forEach((it, i) => { for (const q of ms) { q.setMatrixAt(i, it.m); q.setColorAt(i, it.c); } if (it.id !== undefined) index.set(it.id, [ms, i]); }); for (const q of ms) q.computeBoundingSphere(); }
   };
   const lists = {};
   for (const f of world.features.values()) if (f.type !== 'wreck') { const n = kinds[f.type].length, v = f.type === 'tree' && th === 'green' ? (vnoise(f.x / 14, f.z / 14, 5) > 0.5 ? (H(f.id) < 0.6 ? 1 : 3) : H(f.id) < 0.6 ? 0 : 2) : Math.floor(H(f.id + 7) * n) % n, k = f.type + '|' + v; (lists[k] || (lists[k] = [])).push(f); }
@@ -67,9 +68,11 @@ export function buildScenery(scene, world, P) {
   // Ground cover. Uses its own random stream so it can never disturb the simulation.
   let sd = 77; const R = () => (sd = (sd * 16807 + 11) % 2147483647) / 2147483647;
   const place = (look, n, test, size, tone, shadow, far) => { const items = []; for (let t = 0; t < n * 6 && items.length < n; t++) { const x = R() * map.W, z = R() * map.W, y = heightAt(map, x, z), sl = Math.abs(heightAt(map, Math.min(map.W, x + 0.5), z) - y) + Math.abs(heightAt(map, x, Math.min(map.W, z + 0.5)) - y); if (y < map.water + 0.5 || !test(x, z, sl) || map.metal[Math.floor(z) * map.W + Math.floor(x)] && !map.allMetal) continue; const q = size * (0.55 + R() * 0.9); const m = new THREE.Matrix4().compose(V.set(x, y - 0.02 * q, z), Q.setFromAxisAngle(UP, R() * 7), V2.set(q, q * (0.7 + R() * 0.6), q)); const b = tone + R() * 0.4; items.push({ x, z, m, c: new THREE.Color(b, b, b * 0.94) }); } emit(look, items, shadow, far); };
-  const A = map.W * map.W / 36864, grass = { green: [4, 9000, 0.7], tropic: [4, 6000, 0.7], desert: [5, 1700, 0.75] }[th]; if (grass) place([tuft(grass[0], 3), [leaf, bark]], Math.round(A * grass[1]), (x, z, s) => s < 0.6 && vnoise(x / 7, z / 7, 3) + R() * 0.3 > 0.62, grass[2], 1.15, false, 95);
+  const A = map.W * map.W / 36864, grass = { green: [15000, 1.15], tropic: [11000, 1.15], desert: [4200, 1], ice: [2600, 0.9] }[th];
+  // Blades are real triangles: crisp when multisampled, and far cheaper to fill than cut-out cards.
+  if (grass) place([featureGeo('grass', th), blade], Math.round(A * grass[0]), (x, z, s) => s < 0.6 && vnoise(x / 7, z / 7, 3) + R() * 0.3 > 0.6, grass[1], 0.75, false, 95);
   if (th === 'green' || th === 'tropic') place([broad(th === 'green' ? 1 : 7, 0.5, 0.55, 5), [leaf, bark]], Math.round(A * 420), (x, z, s) => s < 0.6 && vnoise(x / 11, z / 11, 21) + R() * 0.2 > 0.68, 1, 0.7, true, 130);
   // Pebbles are only a few pixels across. Keep full scans for reclaimable rocks.
-  if (th !== 'metal') place([featureGeo('rock', th, 0), old], Math.round(A * 1140), (x, z, s) => s < 1.3 && vnoise(x / 9, z / 9, 8) + R() * 0.3 + s * 0.25 > 0.72, 0.18, 0.28, false, 60);
+  if (th !== 'metal') place([featureGeo('pebble', th), old], Math.round(A * 1140), (x, z, s) => s < 1.3 && vnoise(x / 9, z / 9, 8) + R() * 0.3 + s * 0.25 > 0.72, 0.18, 0.28, false, 60);
   return { lod(dist) { for (const [m, far] of cover) m.visible = dist < far; }, drop(id) { const e = index.get(id); if (!e) return; for (const m of e[0]) { m.setMatrixAt(e[1], M.makeScale(0, 0, 0)); m.instanceMatrix.needsUpdate = true; } index.delete(id); }, dispose() { for (const m of made) { scene.remove(m); m.geometry.dispose(); m.dispose(); } } };
 }

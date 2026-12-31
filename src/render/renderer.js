@@ -133,21 +133,34 @@ function landmarks(map) {
   }
   return g;
 }
+// What each quality level spends. `px` caps the pixels drawn, `ratio` how far past CSS size they go,
+// `shadow` is how many frames share one shadow map, and `rate` the frames a second to aim for.
+const QUALITY = {
+  high: { ratio: 1.25, px: 3200000, samples: 4, shadow: 2, map: 2048, rate: 60 },
+  balanced: { ratio: 1, px: 2000000, samples: 4, shadow: 3, map: 1536, rate: 60 },
+  saver: { ratio: 0.85, px: 1300000, samples: 2, shadow: 2, map: 1024, rate: 30 },
+};
+export const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas; const r = this.r = new THREE.WebGLRenderer({ canvas, powerPreference: 'low-power' });
-    this.saver = localStorage.taSaver === '1'; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
+    this.want = localStorage.taQuality || (localStorage.taSaver === '1' ? 'saver' : 'auto'); this.unplugged = false; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.12;
     this.fancy = localStorage.taGfx !== '0';
     this.cam = new THREE.PerspectiveCamera(32, 1, 1, 900); this.focus = new THREE.Vector3(50, 0, 50); this.dist = 62; this.distT = 62; this.shake = 0; this.tilt = 0.82; this.yaw = 0;
     this.ray = new THREE.Raycaster(); this.time = 0; this.sound = null;
+    // Browsers that report the battery let Auto step down when the charger is out.
+    navigator.getBattery?.().then(b => { const f = () => { this.unplugged = !b.charging; if (this.want === 'auto') this.resize(); }; b.addEventListener('chargingchange', f); f(); }, () => {});
   }
+  get level() { return QUALITY[this.want] ? this.want : TOUCH || this.unplugged ? 'balanced' : 'high'; }
+  get q() { return QUALITY[this.level]; }
+  setQuality(k) { this.want = k; localStorage.taQuality = k; this.resize(); }
   load(world, me) {
     this.unload(); this.world = world; this.me = me; const map = world.map, S = this.scene = new THREE.Scene();
     fogU.mapSize.value = map.W; const fw = world.fw; this.fogData = new Uint8Array(fw * fw * 4); this.fogCur = new Float32Array(fw * fw * 2);
     const ft = this.fogTex = new THREE.DataTexture(this.fogData, fw, fw); ft.magFilter = ft.minFilter = THREE.LinearFilter; fogU.fogTex.value = ft; fogU.reveal.value = 0;
     this.terrain = buildTerrain(this.r, map, this.invalidate); S.add(this.terrain.group); const T = this.terrain.theme; S.background = new THREE.Color(T.bg);
     S.add(new THREE.HemisphereLight(T.sky, T.gnd, 0.47)); this.makeSky(T); assets.sky(map.theme).then(h => { if (!h || this.scene !== S) return; h.mapping = THREE.EquirectangularReflectionMapping; const p = new THREE.PMREMGenerator(this.r), e = p.fromEquirectangular(h); p.dispose(); if (this.env) this.env.dispose(); this.env = e; S.environment = e.texture; S.environmentIntensity = { ice: 0.55, lava: 0.8, metal: 0.75, desert: 0.7 }[map.theme] || 0.65; this.invalidate(); }); fogU.cloud.value = { metal: 0.22, lava: 0.3, ice: 0.3 }[map.theme] ?? 0.42;
-    const sun = this.sun = new THREE.DirectionalLight(T.sun, { ice: 2.6, lava: 3.2, metal: 3.4 }[map.theme] || 4.2); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.autoUpdate = false; this.shadowAge = 2; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05; sun.shadow.radius = 1.25; S.add(sun, sun.target);
+    const sun = this.sun = new THREE.DirectionalLight(T.sun, { ice: 2.6, lava: 3.2, metal: 3.4 }[map.theme] || 4.2); sun.castShadow = true; sun.shadow.mapSize.setScalar(this.q.map); sun.shadow.autoUpdate = false; this.shadowAge = 2; sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05; sun.shadow.radius = 1.25; S.add(sun, sun.target);
     this.flash = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffaa55, 0, 40, 1.6); l.userData.life = 0; S.add(l); return l; });
     assets.armour().then(t => { if (t) wearTex.value = t; this.invalidate(); }); this.unitMat = unitMaterial(); this.batches = new Map(); this.wrecks = new Map();
     this.fire = new Particles(S, true); this.smoke = new Particles(S, false);
@@ -178,7 +191,9 @@ export class Renderer {
   resize() {
     const w = innerWidth, h = innerHeight;
     // The DOM and tactical overlay stay sharp at the display resolution.
-    this.maxPR = Math.min(devicePixelRatio, this.saver ? 1 : 1.25, Math.sqrt((this.saver ? 1800000 : 3200000) / (w * h)));
+    const q = this.q; this.maxPR = Math.min(devicePixelRatio * (q.ratio < 1 ? q.ratio : 1), q.ratio, Math.sqrt(q.px / (w * h)));
+    if (this.post) this.post.samples(q.samples);
+    if (this.sun && this.sun.shadow.mapSize.x !== q.map) { this.sun.shadow.mapSize.setScalar(q.map); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; this.shadowAge = 99; }
     this.pace = { t: 0, n: 0, wait: 2, tries: 0 };
     this.setResolution(this.maxPR);
   }
@@ -217,8 +232,8 @@ export class Renderer {
     this.cam.position.set(f.x + RS(sh), f.y + Math.sin(t) * this.dist + RS(sh), f.z + Math.cos(t) * this.dist); this.cam.lookAt(f.x, f.y, f.z); this.cam.near = Math.max(1, this.dist * 0.2); this.cam.far = this.dist * 3 + 150; const off = this.inset || 0; if (off) this.cam.setViewOffset(this.w, this.h, 0, off / 2, this.w, this.h); else this.cam.clearViewOffset(); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
     frustum.setFromProjectionMatrix(M.multiplyMatrices(this.cam.projectionMatrix, this.cam.matrixWorldInverse));
     // Shadow coordinates and the cached texture must advance together.
-    // Every second frame keeps them under moving units at half the cost.
-    if (++this.shadowAge < 2 && this.sun.target.position.distanceTo(f) < this.dist * 0.22) return;
+    // Sharing one between a few frames keeps them under moving units at a fraction of the cost.
+    if (++this.shadowAge < this.q.shadow && this.sun.target.position.distanceTo(f) < this.dist * 0.22) return;
     this.shadowAge = 0;
     this.sun.shadow.needsUpdate = true;
     const r = Math.min(170, this.dist * Math.max(0.72, this.cam.aspect * 0.4) + 6), sc = this.sun.shadow.camera; sc.left = sc.bottom = -r; sc.right = sc.top = r; sc.near = 1; sc.far = 320;
@@ -287,8 +302,10 @@ export class Renderer {
 
   // ---- per-frame -----------------------------------------------------------
   updateFog(dt) {
-    const w = this.world, t = w.players[this.me].team, L = w.los[t], S = w.seen[t], d = this.fogData, c = this.fogCur, k = Math.min(1, dt * 7); if (fogU.reveal.value) return;
-    for (let i = 0; i < L.length; i++) { const a = c[i * 2] += (L[i] - c[i * 2]) * k, b = c[i * 2 + 1] += (S[i] - c[i * 2 + 1]) * k; d[i * 4] = a * 255; d[i * 4 + 1] = b * 255; } this.fogTex.needsUpdate = true;
+    const w = this.world, t = w.players[this.me].team, L = w.los[t], S = w.seen[t], d = this.fogData, c = this.fogCur, k = Math.min(1, dt * 7); if (fogU.reveal.value) return; let moved = false;
+    // The texture is only sent again while some cell is still fading in or out.
+    for (let i = 0; i < L.length; i++) { const p = L[i] - c[i * 2], q = S[i] - c[i * 2 + 1]; if (p) { c[i * 2] = Math.abs(p) < 0.004 ? L[i] : c[i * 2] + p * k; d[i * 4] = c[i * 2] * 255; moved = true; } if (q) { c[i * 2 + 1] = Math.abs(q) < 0.004 ? S[i] : c[i * 2 + 1] + q * k; d[i * 4 + 1] = c[i * 2 + 1] * 255; moved = true; } }
+    if (moved) this.fogTex.needsUpdate = true;
   }
   batch(map, id) {
     const distant = this.dist > 56, key = distant ? id + ':far' : id;

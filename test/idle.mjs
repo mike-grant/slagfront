@@ -36,7 +36,7 @@ for (const engine of [chromium, firefox]) {
     await p.waitForTimeout(1500);
     assert.equal(await rate(), 0, 'back to sleep after zoom');
     await p.click('text=Menu');
-    await p.getByLabel(/Battery saver/).check();
+    await p.getByLabel('Graphics').selectOption('saver');
     await p.getByRole('button', { name: 'Resume' }).click();
     await p.waitForTimeout(500);
     const saver = await rate();
