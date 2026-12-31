@@ -2,7 +2,7 @@
 // command stream always produce the same battle, on any machine.
 import { PI, TAU, wrap, dsin, dcos, datan2, clamp, dist, RNG } from './math.js';
 import { DEFS } from './defs.js';
-import { getMap, heightAt, FEATURES } from './map.js';
+import { getMap, heightAt, FEATURES, STEP } from './map.js';
 import { Pathfinder, SHIP, AMPH } from './path.js';
 import { AI, LEVELS } from './ai.js';
 
@@ -11,6 +11,7 @@ const HC = 8; // spatial hash cell size
 const FOG = 2; // fog cell size
 const num = v => typeof v === 'number' && Number.isFinite(v);
 
+const HIGH = 0.1, COVER = 0.8; // extra range per level above the target; damage dealt to a target a level or more above
 const rayCache = new Map();
 function rays(r) { // line-of-sight fans, in fog cells
   if (rayCache.has(r)) return rayCache.get(r);
@@ -50,8 +51,8 @@ export class World {
     }));
     this.fw = this.W / FOG; const n = this.fw * this.fw;
     this.nTeams = Math.max(...this.players.map(p => p.team)) + 1;
-    this.los = []; this.seen = []; this.rad = []; this.jam = [];
-    for (let t = 0; t < this.nTeams; t++) { this.los.push(new Uint8Array(n)); this.seen.push(new Uint8Array(n)); this.rad.push(new Uint8Array(n)); this.jam.push(new Uint8Array(n)); }
+    this.los = []; this.seen = []; this.rad = []; this.radA = []; this.jam = []; // radA: radar cover against aircraft, which no hill can hide
+    for (let t = 0; t < this.nTeams; t++) { this.los.push(new Uint8Array(n)); this.seen.push(new Uint8Array(n)); this.rad.push(new Uint8Array(n)); this.radA.push(new Uint8Array(n)); this.jam.push(new Uint8Array(n)); }
     this.fh = new Float32Array(n);
     for (let z = 0; z < this.fw; z++) for (let x = 0; x < this.fw; x++) this.fh[z * this.fw + x] = Math.max(this.map.water, heightAt(this.map, x * FOG + 1, z * FOG + 1));
     this.players.forEach((p, i) => {
@@ -187,8 +188,8 @@ export class World {
 
   // ---- fog of war --------------------------------------------------------
   updateFog(t) {
-    const L = this.los[t], S = this.seen[t], R = this.rad[t], J = this.jam[t], fw = this.fw, fh = this.fh;
-    L.fill(0); R.fill(0); J.fill(0);
+    const L = this.los[t], S = this.seen[t], R = this.rad[t], A = this.radA[t], J = this.jam[t], fw = this.fw, fh = this.fh;
+    L.fill(0); R.fill(0); A.fill(0); J.fill(0);
     const disc = (G, u, r, v = 1) => {
       const cx = Math.floor(u.x / FOG), cz = Math.floor(u.z / FOG), rr = Math.floor(r / FOG);
       for (let j = Math.max(-rr, -cz); j <= Math.min(rr, fw - 1 - cz); j++) {
@@ -212,12 +213,36 @@ export class World {
           }
         }
       }
-      if (d.radar && u.on && this.players[u.owner].rE > 0.3) disc(R, u, d.radar);
+      if (d.radar && u.on && this.players[u.owner].rE > 0.3) { disc(A, u, d.radar); if (d.air) disc(R, u, d.radar); else for (const k of this.sweep(u)) R[k] = 1; }
       if (d.jam && u.on && this.players[u.owner].rE > 0.3) disc(J, u, d.jam);
     }
     // Powerful sets burn through jamming close in; those cells hold 2.
-    for (const u of this.units) if (!u.dead && u.team === t && u.def.pierce && u.prog >= 1 && u.on && this.players[u.owner].rE > 0.3) disc(R, u, u.def.pierce, 2);
+    for (const u of this.units) if (!u.dead && u.team === t && u.def.pierce && u.prog >= 1 && u.on && this.players[u.owner].rE > 0.3) {
+      disc(A, u, u.def.pierce, 2); if (u.def.air) { disc(R, u, u.def.pierce, 2); continue; }
+      const cx = Math.floor(u.x / FOG), cz = Math.floor(u.z / FOG), rr = Math.floor(u.def.pierce / FOG);
+      for (const k of this.sweep(u)) { const x = k % fw - cx, z = Math.floor(k / fw) - cz; if (x * x + z * z <= rr * rr) R[k] = 2; }
+    }
     for (let k = 0; k < L.length; k++) if (L[k]) S[k] = 1;
+  }
+  // Fog cells a ground radar covers. Plateaus throw shadows, so a set on high ground sees more.
+  // Kept until the unit reaches another cell or height.
+  sweep(u) {
+    const c = this._sw || (this._sw = new Map()), cx = Math.floor(u.x / FOG), cz = Math.floor(u.z / FOG), y = Math.round(u.y * 4) / 4, old = c.get(u.id);
+    if (old && old.cx === cx && old.cz === cz && old.y === y) return old.cells;
+    if (c.size > 200) for (const id of c.keys()) if (!this.byId.has(id)) c.delete(id);
+    const cells = this.scan(u.def, cx, cz, y); c.set(u.id, { cx, cz, y, cells }); return cells;
+  }
+  scan(def, cx, cz, y) {
+    const fw = this.fw, fh = this.fh, eye = y + Math.max(2.6, def.h * 0.8), hit = new Uint8Array(fw * fw), out = [cz * fw + cx]; hit[out[0]] = 1;
+    for (const ray of rays(Math.floor(def.radar / FOG))) {
+      let mx = -1e9;
+      for (let i = 0; i < ray.length; i += 3) {
+        const x = cx + ray[i], z = cz + ray[i + 1]; if (x < 0 || z < 0 || x >= fw || z >= fw) break;
+        const k = z * fw + x, g = fh[k] - eye; if (!hit[k] && g + 1.5 >= mx * ray[i + 2]) { hit[k] = 1; out.push(k); } // 1.5: the height of something worth finding
+        if (g > mx * ray[i + 2]) mx = g / ray[i + 2];
+      }
+    }
+    return out;
   }
   fk(x, z) { return clamp(Math.floor(z / FOG), 0, this.fw - 1) * this.fw + clamp(Math.floor(x / FOG), 0, this.fw - 1); }
   // 2 = in sight, 1 = radar blip, 0 = unknown
@@ -228,7 +253,7 @@ export class World {
     if (this.los[team][k]) return 2;
     return this.tracked(team, u, k) ? 1 : 0;
   }
-  tracked(team, u, k) { const r = this.rad[team][k]; return r === 2 || r === 1 && !this.jam[u.team][k]; }
+  tracked(team, u, k) { const r = (u.flying ? this.radA : this.rad)[team][k]; return r === 2 || r === 1 && !this.jam[u.team][k]; }
   // Radar lock: what guided weapons steer by. Being able to see the target is not enough.
   lock(team, u) { return !u.dead && !u.cloaked && this.tracked(team, u, this.fk(u.x, u.z)); }
   losClear(x0, y0, z0, x1, y1, z1) {
@@ -236,6 +261,18 @@ export class World {
     for (let i = 1; i < n; i++) { const t = i / n; if (heightAt(this.map, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t) > y0 + (y1 - y0) * t + 0.15) return false; }
     return true;
   }
+
+  // Can this weapon reach the point without hitting the ground first?
+  clear(u, wd, x, y, z) {
+    if (u.flying || wd.k === 'bomb' || wd.k === 'nuke' || wd.k === 'disrupt' || wd.guided) return true;
+    const y0 = u.y + u.def.h * 0.8; if (wd.k !== 'shell') return this.losClear(u.x, y0, u.z, x, y, z);
+    const d = dist(u.x, u.z, x, z), up = 4 * Math.max(0.6, d * wd.arc), n = Math.min(48, Math.ceil(d / 1.2));
+    for (let i = 1; i < n && d * (1 - i / n) > 1.5; i++) { const t = i / n; if (heightAt(this.map, u.x + (x - u.x) * t, u.z + (z - u.z) * t) > y0 + (y - y0) * t + up * t * (1 - t)) return false; }
+    return true;
+  }
+  // Plateau levels the unit stands above a height, 0 to 2.
+  above(u, y) { return u.flying ? 0 : clamp(Math.floor((u.y - y + 1) / STEP), 0, 2); }
+  reach(u, wd, y, flying) { return flying ? wd.range : wd.range * (1 + HIGH * this.above(u, y)); }
 
   // ---- commands ----------------------------------------------------------
   // Commands arrive from the network, so every field is untrusted.
@@ -561,7 +598,7 @@ export class World {
       this.go(u, x, z, -1); return;
     }
     if (d.air) u.aloft = 40;
-    const R = this.bestRange(u) * (d.air ? 0.8 : 0.93) + tr, w = u.w[0], mn = d.weapons[0].minRange || 0;
+    const R = this.bestRange(u) * (1 + (t && t.flying ? 0 : HIGH * this.above(u, t ? t.y : this.ground(x, z)))) * (d.air ? 0.8 : 0.93) + tr, w = u.w[0], mn = d.weapons[0].minRange || 0;
     if (dd > R || (w && w.blind > 2 && dd > 4)) { this.go(u, x, z, w && w.blind > 2 ? 3 : R - 0.5); return; }
     if (dd < mn && dd > 0.1) { this.go(u, clamp(u.x + (u.x - x) / dd * mn, 2, this.W - 2), clamp(u.z + (u.z - z) / dd * mn, 2, this.W - 2), 1); return; }
     this.halt(u); if (d.air) u.face = datan2(x - u.x, z - u.z);
@@ -586,14 +623,15 @@ export class World {
     if (w.manual) return false; const fly = !!(t.def.air && t.flying);
     if (fly) return !!w.air; return !w.onlyAir && !(t.def.cls === AMPH && this.map.water - t.y > 3 && w.k === 'beam');
   }
-  findTarget(u, w, range) {
+  // With `now`, only what the weapon could hit from where it stands.
+  findTarget(u, w, range, now) {
     const buf = this._tb || (this._tb = []); let best = null, bs = 1e9;
     for (const t of this.near(u.x, u.z, range, buf)) {
       if (t.team === u.team || t.def.inert || !this.canHit(w, t)) continue; const v = this.vis(u.team, t); if (!v || w.needLock && !this.lock(u.team, t)) continue;
       const d = dist(u.x, u.z, t.x, t.z); if (w.minRange && d < w.minRange) continue;
       let s = d; if (!t.def.armed) s += 10; if (t.prog < 1) s += 6; if (w.air === 2 && t.flying) s -= 40; if (t.id === u.hitBy) s -= 3; if (v === 1) s += 4;
       if (w.eCost > 60 && t.def.hp < 400) s += 8;
-      if (s < bs) { bs = s; best = t; }
+      if (s < bs && (!now || d <= this.reach(u, w, t.y, t.flying) + t.def.r && (t.flying || this.clear(u, w, t.x, t.y + t.def.h * 0.5, t.z)))) { bs = s; best = t; }
     }
     return best;
   }
@@ -748,15 +786,15 @@ export class World {
       if (w.burst > 0) { w.bt -= DT; if (w.bt <= 0) { const t = this.byId.get(w.t); w.burst--; w.bt = wd.gap; if (t && !t.dead) { w.ax = t.x; w.ay = t.y + t.def.h * 0.5; w.az = t.z; } this.fire(u, i, wd, w.ax, w.ay, w.az, t && !t.dead ? t : null, w.yaw); } continue; }
       // Choose a target: the ordered one if this gun can reach it, else the best nearby.
       let t = null, gx = 0, gz = 0, have = false;
-      const inR = (x, z, r) => { const q = dist(u.x, u.z, x, z); return q <= wd.range + r && !(wd.minRange && q < wd.minRange); };
+      const inR = (x, z, r, y, fly) => { const q = dist(u.x, u.z, x, z); return q <= this.reach(u, wd, y, fly) + r && !(wd.minRange && q < wd.minRange); };
       if (u.atk) {
-        if (u.atk.id) { const a = this.byId.get(u.atk.id); if (a && !a.dead && this.canHit(wd, a) && inR(a.x, a.z, a.def.r) && (!wd.needLock || this.lock(u.team, a))) { t = a; have = true; } }
-        else if (!wd.onlyAir && !wd.needLock && inR(u.atk.x, u.atk.z, 0)) { gx = u.atk.x; gz = u.atk.z; have = true; }
+        if (u.atk.id) { const a = this.byId.get(u.atk.id); if (a && !a.dead && this.canHit(wd, a) && inR(a.x, a.z, a.def.r, a.y, a.flying) && (!wd.needLock || this.lock(u.team, a))) { t = a; have = true; } }
+        else if (!wd.onlyAir && !wd.needLock && inR(u.atk.x, u.atk.z, 0, this.ground(u.atk.x, u.atk.z))) { gx = u.atk.x; gz = u.atk.z; have = true; }
       }
       if (!have && u.fire > 0) {
         t = this.byId.get(w.t);
-        if (!t || t.dead || t.team === u.team || !this.canHit(wd, t) || !inR(t.x, t.z, t.def.r) || !this.vis(u.team, t) || w.blind > 2 || wd.needLock && !this.lock(u.team, t)) t = null;
-        if (!t || (this.tick + u.id) % 20 === 0) { if ((this.tick + u.id + i) % 5 === 0) { t = this.findTarget(u, wd, wd.range); if (t && t.id === w.t && w.blind > 2) t = null; if (t) w.blind = 0; } }
+        if (!t || t.dead || t.team === u.team || !this.canHit(wd, t) || !inR(t.x, t.z, t.def.r, t.y, t.flying) || !this.vis(u.team, t) || w.blind > 2 || wd.needLock && !this.lock(u.team, t)) t = null;
+        if (!t || (this.tick + u.id) % 20 === 0) { if ((this.tick + u.id + i) % 5 === 0) { t = this.findTarget(u, wd, wd.range * (1 + HIGH * 2), true); if (t && t.id === w.t && w.blind > 2) t = null; if (t) w.blind = 0; } }
         if (t && u.fire === 1 && this.tick - u.hit > 100) t = null;
         have = !!t;
       }
@@ -772,8 +810,7 @@ export class World {
       if (w.cd > 0 || Math.abs(wrap(yaw - w.yaw)) > (wd.tol || 0.12)) continue;
       if (wd.k === 'bomb' && !u.flying) continue;
       if (wd.eCost && p.energy < wd.eCost) continue;
-      const my = u.y + d.h * 0.8;
-      if ((wd.k === 'beam' || wd.k === 'bolt' || wd.k === 'arc' || wd.k === 'flame') && !u.flying && !(t && t.flying) && !this.losClear(u.x, my, u.z, ax, ay, az)) { w.blind++; w.cd = 0.25; continue; }
+      if (!(t && t.flying) && !this.clear(u, wd, ax, ay, az)) { w.blind++; w.cd = 0.25; continue; }
       w.blind = 0; if (wd.eCost) p.energy -= wd.eCost;
       u.cloaked = false; w.cd = wd.reload * (1 - Math.min(5, Math.floor(u.kills / 5)) * 0.05); w.ax = ax; w.ay = ay; w.az = az;
       if (wd.burst) { w.burst = wd.burst - 1; w.bt = wd.gap; }
@@ -783,7 +820,7 @@ export class World {
   fire(u, i, wd, x, y, z, t, yaw) {
     const d = u.def, my = u.y + (wd.k === 'bomb' ? -0.2 : d.h * 0.8), off = d.building ? Math.min(1.2, d.r * 0.6) : d.r * 0.8;
     const mx = u.x + (wd.k === 'bomb' || wd.k === 'nuke' ? 0 : dsin(yaw) * off), mz = u.z + (wd.k === 'bomb' || wd.k === 'nuke' ? 0 : dcos(yaw) * off);
-    this.ev.push({ t: 'fire', id: u.id, i, k: wd.k, x: mx, y: my, z: mz, w: wd.id, tx: x, ty: y, tz: z });
+    this.ev.push({ t: 'fire', id: u.id, i, k: wd.k, x: mx, y: my, z: mz, w: wd.id, tx: x, ty: y, tz: z, s: this.nextId }); // s: the shot this becomes
     if (wd.k === 'beam' || wd.k === 'arc') {
       if (t) this.damage(t, wd.dmg, u); else this.blast(x, y, z, 1, wd.dmg, u, false);
       return;
@@ -804,7 +841,7 @@ export class World {
       const L = Math.sqrt(hd * hd + dy * dy), j = wd.k === 'bolt' ? 0.03 : wd.k === 'flame' ? 0.09 : 0;
       s.vx = dx / L * wd.speed; s.vy = dy / L * wd.speed; s.vz = dz / L * wd.speed;
       if (j) { const a = this.rng.range(-j, j), vx = s.vx; s.vx += s.vz * a; s.vz -= vx * a; }
-      if (wd.cruise) { s.vx *= 0.45; s.vz *= 0.45; s.vy = wd.speed * 0.85; s.ttl = wd.range / wd.speed * 2 + 3; } else if (wd.k === 'msl') { s.vy += wd.speed * 0.25; s.ttl = wd.range / wd.speed * 1.6; } else s.ttl = (wd.range + 2) / wd.speed;
+      if (wd.cruise) { s.vx *= 0.45; s.vz *= 0.45; s.vy = wd.speed * 0.85; s.ttl = wd.range / wd.speed * 2 + 3; } else if (wd.k === 'msl') { s.vy += wd.speed * 0.25; s.ttl = Math.max(wd.range, hd) / wd.speed * 1.6; } else s.ttl = (Math.max(wd.range, hd) + 2) / wd.speed;
     }
     this.shots.push(s);
   }
@@ -851,7 +888,7 @@ export class World {
       if (!all && t.team === team) continue;
       if (Math.abs(t.y + t.def.h * 0.5 - y) > aoe + t.def.h) continue; if (!all && t.flying && !(wd && wd.air)) continue;
       const q = Math.max(0, dist(x, z, t.x, t.z) - t.def.r * 0.8), f = t === direct ? 1 : 1 - 0.75 * Math.min(1, q / aoe);
-      this.damage(t, dmg * f * this.mul(wd, t), src, owner);
+      this.damage(t, dmg * f * this.mul(wd, t), src, owner, all);
     }
     const r = Math.ceil(aoe), W = this.W;
     if (dmg > 60) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
@@ -865,8 +902,9 @@ export class World {
       u.stock--; s.shot = s.dead = true; this.ev.push({ t: 'intercept', x: s.x, y: s.y, z: s.z, fx: u.x, fy: u.y, fz: u.z }); return;
     }
   }
-  damage(t, dmg, src, owner = src ? src.owner : -1) {
+  damage(t, dmg, src, owner = src ? src.owner : -1, flat) {
     if (t.dead || dmg <= 0) return;
+    if (src && !flat && !src.flying && !t.flying && this.above(t, src.y)) dmg *= COVER;
     if (t.prog < 1) dmg *= 1.3; if (src) dmg *= 1 + Math.min(5, Math.floor(src.kills / 5)) * 0.04;
     t.hp -= dmg; t.hit = this.tick; if (src && src.team !== t.team) t.hitBy = src.id;
     const p = this.players[t.owner];

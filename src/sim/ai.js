@@ -78,6 +78,16 @@ export class AI {
     }
     return null;
   }
+  // The highest nearby ground this builder can get to, or nothing if it is all flat.
+  high(b, key, R) {
+    const w = this.w, def = DEFS[this.id(key)], cell = (x, z) => Math.floor(z) * w.W + Math.floor(x), comp = w.path.comp[b.def.cls], home = w.ground(this.bx, this.bz); let best = null, bs = 2.5;
+    for (let r = 5; r <= R; r += 3) for (let i = 0, n = Math.floor(r * 1.4); i < n; i++) {
+      const [x, z] = w.snap(def, this.bx + dsin(i / n * 6.283) * r, this.bz + dcos(i / n * 6.283) * r); if (x < 2 || z < 2 || x > w.W - 2 || z > w.W - 2) continue;
+      const s = w.ground(x, z) - home - r * 0.02; if (s <= bs || comp && comp[cell(x, z)] !== comp[cell(b.x, b.z)] || w.canPlace(def, x, z, this.p.i, 1) !== 1 || this.onOre(x, z, def.r) || w.map.ramps.some(q => dist(q.x, q.z, x, z) < q.r + def.r)) continue;
+      bs = s; best = [x, z, 0];
+    }
+    return best;
+  }
   facing(x, z) { const w = this.w.W / 2, dx = w - x, dz = w - z; return Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 1 : 3) : (dz > 0 ? 0 : 2); }
   onOre(x, z, r) { return !this.w.map.allMetal && this.w.map.spots.some(s => Math.abs(s.x - x) < r + 2 && Math.abs(s.z - z) < r + 2); }
   spot(b, key, maxD) {
@@ -95,7 +105,7 @@ export class AI {
   assign(b) {
     const w = this.w, p = this.p, c = this.count, has = k => b.def.builds.includes(this.id(k)), n = k => c[k] || 0, com = b.def.key === 'com';
     const labs = n('wplant') + n('vplant') + n('aplant') + n('shipyard'), mex = n('mine') + n('deepmine');
-    const near = (key, x = this.bx, z = this.bz, R = 34) => { const s = this.site(key, x, z, R); return s ? this.build(b, key, ...s) : false; };
+    const near = (key, x = this.bx, z = this.bz, R = 34) => { const s = this.site(key, x, z, R); return s ? this.build(b, key, ...s) : false; }, up = (key, R) => { const s = this.high(b, key, R); return s ? this.build(b, key, ...s) : false; };
     const eLow = p.eInc < p.eUse * 1.05 && p.energy < p.eStore * 0.5 || p.eInc < 40 + mex * 14;
     const mFull = p.metal > p.mStore * 0.6;
     // Pool effort on anything big already in progress nearby.
@@ -106,7 +116,7 @@ export class AI {
     if (n('solar') + n('wind') < 2 && has('solar') && this.power(b)) return;
     if (!labs) { const k = this.landWar ? this.lab : 'aplant'; if (has(k) && near(k)) return; }
     // What only advanced builders can make comes before the upkeep anyone can do.
-    if (p.metal > 150 && has('lradar') && !n('lradar') && p.mInc > 14 && near('lradar', this.bx, this.bz, 26)) return;
+    if (p.metal > 150 && has('lradar') && !n('lradar') && p.mInc > 14 && (up('lradar', 34) || near('lradar', this.bx, this.bz, 26))) return;
     if (eLow && this.power(b)) return;
     if (p.metal > 200 && this.L.guns > 2 && this.fin.lradar && has('battery') && p.mInc > 18 && n('battery') < (rich && n('fusion') ? 2 : 1) && near('battery', this.bx + dsin(this.dir) * 10, this.bz + dcos(this.dir) * 10, 20)) return;
     if (rich && has('deepmine') && p.eInc > 500 && n('deepmine') < 6) { const m = this.mine.find(u => u.def.key === 'mine' && u.prog >= 1 && dist(u.x, u.z, this.bx, this.bz) < 70); if (m && this.build(b, 'deepmine', m.x, m.z)) return; }
@@ -116,7 +126,7 @@ export class AI {
       const t2 = ['awplant', 'avplant', 'aaplant'].filter(has); const nT2 = n('awplant') + n('avplant') + n('aaplant');
       if (t2.length && p.mInc > this.L.t2 + nT2 * 18 && nT2 < 3 && near(t2[w.rng.int(t2.length)])) return;
     }
-    if (n('radar') < 1 + Math.floor(mex / 10) && has('radar') && near('radar', this.bx, this.bz, 22)) return;
+    if (n('radar') < 1 + Math.floor(mex / 10) && has('radar') && (up('radar', 34) || near('radar', this.bx, this.bz, 22))) return;
     if (this.enemyAir && has('aa') && n('aa') < 3 + mex / 4 && near('aa', this.bx, this.bz, 24)) return;
     if (rich && has('ltower') && n('ltower') < Math.min(8, Math.floor(mex / 2)) && w.rng.next() < 0.6) {
       const ms = this.mine.filter(u => u.def.extract && u.prog >= 1); const m = ms[w.rng.int(ms.length)];
