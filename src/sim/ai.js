@@ -53,7 +53,7 @@ export class AI {
     let ex = w.W / 2, ez = w.W / 2; if (en.length) { let b = null, bd = 1e9; for (const q of en) { const d = dist(q.sx, q.sz, p.sx, p.sz); if (d < bd) { bd = d; b = q; } } ex = b.sx; ez = b.sz; }
     this.dir = datan2(ex - p.sx, ez - p.sz);
     const windy = (w.map.wind[0] + w.map.wind[1]) / 2; this.useWind = windy > 13;
-    this.lab = w.map.size < 200 || w.rng.next() < 0.5 ? 'wplant' : 'vplant';
+    this.lab = w.map.W < 200 || w.rng.next() < 0.5 ? 'wplant' : 'vplant';
   }
   watchdog(b) { // unstick builders whose job has stalled for a long time
     const o = b.orders[0]; if (b.lastO !== o) { b.lastO = o; b.oT = this.w.tick; }
@@ -71,7 +71,7 @@ export class AI {
       for (let i = 0; i < n; i++) {
         const a = a0 + i / n * 6.283, [sx, sz] = w.snap(def, x + dsin(a) * r, z + dcos(a) * r);
         if (!w.canPlace(def, sx, sz, this.p.i, fac ? 3 : margin)) continue;
-        if (!def.extract && this.onOre(sx, sz, def.r)) continue;
+        if (!def.extract && (this.onOre(sx, sz, def.r) || w.map.ramps.some(q => dist(q.x, q.z, sx, sz) < q.r + def.r))) continue; // never wall in our own army
         if (fac) { const f = w.openFace(def, sx, sz, this.facing(sx, sz)); if (f < 0) continue; const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][f], ox = Math.floor(sx + fx * (def.r + 4)), oz = Math.floor(sz + fz * (def.r + 4)); if (!def.water && !w.path.free(TANK, ox, oz) || def.water && !w.path.free(SHIP, ox, oz)) continue; return [sx, sz, f]; }
         return [sx, sz, 0];
       }

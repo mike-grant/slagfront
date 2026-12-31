@@ -79,7 +79,7 @@ export class Pathfinder {
     }
     return true;
   }
-  find(cls, x0, z0, x1, z1, limit = 30000) {
+  find(cls, x0, z0, x1, z1, limit = Math.max(30000, this.S * this.S >> 1)) {
     const S = this.S, L = this.comp[cls];
     this.expanded += 50;
     let s = Math.floor(z0) * S + Math.floor(x0);
