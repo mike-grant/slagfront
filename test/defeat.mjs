@@ -1,0 +1,18 @@
+// The Commander's alarm, the reasons on the end screen, and buttons that survive being held. node test/defeat.mjs <dir>; needs a server on PORT (default 8099).
+import { chromium } from 'playwright'; import assert from 'node:assert/strict';
+const out = process.argv[2] || '.', b = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1440, height: 860 } }), errs = [];
+p.on('pageerror', e => errs.push(e.stack)); p.on('console', m => m.type() === 'error' && errs.push(m.text())); await p.goto(`http://localhost:${process.env.PORT || 8099}/`); await p.waitForTimeout(500);
+const start = (comEnds = true) => p.evaluate(comEnds => {
+  const t = __sf, s = new t.LocalSession({ map: 'greenhaven', seed: 5, comEnds, players: [{ name: 'You', faction: 'a', team: 0, start: 0 }, { name: 'Foe', faction: 'd', team: 1, start: 1 }] }), w = s.world, add = (k, o, x, z) => w.spawn(t.DEFS[k], o, x, z, 0, true), c = w.byId.get(w.players[0].com);
+  c.fire = c.move = 0; window.T = { w, c, add, foe: add('d_heavy', 1, w.W - 20, w.W - 20) }; T.foe.fire = 0; t.begin(s);
+}, comEnds), dialog = () => p.waitForSelector('#menu .dlg h2', { timeout: 9000 }).then(() => p.textContent('#menu .dlg')), leave = () => p.click('#menu .go'), tick = () => p.waitForTimeout(350);
+// Warned at the first hit, again at half, again at a quarter.
+await start(); await tick(); const toasts = () => p.textContent('#toasts'), hurt = n => p.evaluate(n => T.w.damage(T.c, T.c.hp - T.c.def.hp * n, T.foe, 1, true), n);
+await hurt(0.9); await tick(); assert.match(await toasts(), /Your Commander is under attack/); assert.ok(await p.isVisible('#quick .hot')); await hurt(0.45); await tick(); assert.match(await toasts(), /4\d% left/); await hurt(0.2); await tick(); assert.match(await toasts(), /2\d% left/); assert.match(await p.textContent('#quick .hot'), /2\d%/); await p.screenshot({ path: `${out}/alarm.png` }); console.log('warned as the Commander lost health');
+await p.evaluate(() => T.w.damage(T.c, 1e6, T.foe, 1, true)); let d = await dialog(); assert.match(d, /Defeat/); assert.match(d, /Your Commander was destroyed by Foe's /); assert.match(d, /ends your game/); await p.screenshot({ path: `${out}/defeat.png` }); await leave(); console.log('told who killed the Commander');
+await start(); await p.evaluate(() => T.w.kill(T.c, null, 'selfd')); d = await dialog(); assert.match(d, /Your Commander self-destructed/); await leave();
+await start(false); await p.evaluate(() => { for (const u of [...T.w.units]) if (u.owner === 0) T.w.kill(u, 1, 'dead', T.foe); }); d = await dialog(); assert.match(d, /You had no units or buildings left/); assert.doesNotMatch(d, /ends your game/); await leave();
+await start(); await p.evaluate(() => T.w.kill(T.w.byId.get(T.w.players[1].com), 0, 'dead', T.c)); d = await dialog(); assert.match(d, /Victory/); assert.match(d, /Foe's Commander was destroyed by your Commander/); await leave(); console.log('other endings explained');
+// A button held while the panel wants to redraw still gets its click.
+await start(); await tick(); const q = await (await p.$('#orders >> text=Patrol')).boundingBox(); await p.mouse.move(q.x + 9, q.y + 9); await p.mouse.down(); await p.evaluate(() => { __sf.hud.sig = ''; }); await tick(); await p.mouse.up(); assert.equal(await p.evaluate(() => __sf.hud.mode), 'patrol'); await tick(); assert.ok(await p.isVisible('#orders .on')); console.log('held button kept its click');
+console.log('errors', errs.length, errs.slice(0, 3).join('\n')); await b.close(); process.exit(errs.length ? 1 : 0);

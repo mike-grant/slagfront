@@ -2,6 +2,7 @@
 // stays crisp at every zoom and costs a single texture lookup per frame.
 import * as THREE from 'three';
 import { GROUND, ground as loadGround } from './assets.js';
+import { STEP } from '../sim/map.js';
 
 const col = h => { const c = new THREE.Color(h); return new THREE.Vector3(c.r, c.g, c.b); };
 export const SUN = new THREE.Vector3(-0.62, 0.66, -0.16).normalize(); // direction towards the sun
@@ -28,7 +29,7 @@ function noiseTex() {
 export const fogU = { fogTex: { value: null }, mapSize: { value: 1 }, reveal: { value: 0 }, noise: { value: null }, wt: { value: 0 }, cloud: { value: 0.4 } };
 export const FOG_GLSL = `uniform sampler2D fogTex,noise;uniform float mapSize,reveal,wt,cloud;
 float cloudAt(vec2 w){return smoothstep(.42,.66,texture2D(noise,w*.0042+vec2(wt*.0011,wt*.0006)).r);}
-vec3 applyFog(vec3 c,vec2 w){c*=1.-cloud*cloudAt(w);vec2 f=texture2D(fogTex,w/mapSize).rg;float seen=max(f.g,reveal),los=max(f.r,reveal);float g=dot(c,vec3(.3,.55,.15));return mix(mix(c,vec3(g)*vec3(.8,.95,1.15),.55)*.36,c,los)*seen;}`;
+vec3 applyFog(vec3 c,vec2 w){c*=1.-cloud*cloudAt(w);vec3 f=texture2D(fogTex,w/mapSize).rgb;float seen=max(f.g,reveal),los=max(f.r,reveal);float g=dot(c,vec3(.3,.55,.15));return mix(mix(c,vec3(g)*vec3(.8,.95,1.15),.55)*.36,c,los)*seen+vec3(.02,.13,.19)*f.b;}`;
 // Adds fog of war to any built-in lit material (instanced or not).
 export function patchFog(mat, extra, key) {
   mat.onBeforeCompile = s => {
@@ -39,6 +40,50 @@ export function patchFog(mat, extra, key) {
   };
   mat.customProgramCacheKey = () => 'fog' + (key || (extra ? extra.toString().length : 0)); // closures stringify alike, so key them apart
   return mat;
+}
+
+// Rock faces, from the foot (0) to the lip (1): a short scree slope, a near-vertical wall, a worn lip.
+const FACE = f => (f < 0.34 ? f * 0.36 : f < 0.66 ? 0.1224 + (f - 0.34) * 2.52 : 0.9288 + (f - 0.66) * 0.2094);
+const jag = (x, z, s) => { const a = Math.sin(x * 127.1 + z * 311.7 + s * 74.7) * 43758.5453; return a - Math.floor(a) - 0.5; };
+const TILE = 32;
+
+// The battlefield as square tiles, so that only the ones on screen (or casting a shadow onto it)
+// are drawn. Flat ground shares corners and is lit smoothly. Cliffs are cut into flat facets.
+function carve(map) {
+  const { W: S, N, heights: H, steps: V } = map, metal = map.theme === 'metal', out = [], cliff = new Uint8Array(S * S), soft = new Uint8Array(N * N);
+  for (let z = 0; z < S; z++) for (let x = 0; x < S; x++) { const i = z * N + x, a = V[i], b = V[i + 1], c = V[i + N], d = V[i + N + 1], r = Math.max(a, b, c, d) - Math.min(a, b, c, d); if (r > 0.3) cliff[z * S + x] = 1; else if (r > 0.02) soft[i] = soft[i + 1] = soft[i + N] = soft[i + N + 1] = 1; }
+  // Slopes for lighting, taken from the flat side only so that a ledge stays crisp to its edge.
+  const flat = (x, z) => x >= 0 && z >= 0 && x < S && z < S && !cliff[z * S + x];
+  const normal = (x, z) => { let gx = 0, gz = 0, n = 0; for (const [a, b] of [[x, z], [x - 1, z], [x, z - 1], [x - 1, z - 1]]) if (flat(a, b)) { const i = b * N + a; gx += (H[i + 1] - H[i] + H[i + N + 1] - H[i + N]) / 2; gz += (H[i + N] - H[i] + H[i + N + 1] - H[i + 1]) / 2; n++; } if (n) { gx /= n; gz /= n; } const L = Math.hypot(gx, 1, gz); return [-gx / L, 1 / L, -gz / L]; };
+  const low = metal ? -7 : Math.min(map.water, 0) < -10 ? -9 : map.water - 9;
+  for (let tz = 0; tz < S; tz += TILE) for (let tx = 0; tx < S; tx += TILE) {
+    const P = [], Nn = [], F = [], I = [], W = [], ids = new Map(); let n = 0;
+    const put = (x, y, z, nx, ny, nz, f) => { P.push(x, y, z); Nn.push(nx, ny, nz); F.push(f); return n++; };
+    const corner = (x, z) => { const k = z * N + x; let q = ids.get(k); if (q === undefined) ids.set(k, q = put(x, H[k], z, ...normal(x, z), 0)); return q; };
+    const facet = (a, b, c) => { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const L = Math.hypot(nx, ny, nz); if (L < 1e-6) return; nx /= L; ny /= L; nz /= L; for (const p of [a, b, c]) W.push(put(p[0], p[1], p[2], nx, ny, nz, p[3])); };
+    const x1 = Math.min(S, tx + TILE), z1 = Math.min(S, tz + TILE);
+    for (let z = tz; z < z1; z++) for (let x = tx; x < x1; x++) {
+      if (!cliff[z * S + x]) { const a = corner(x, z), b = corner(x + 1, z), c = corner(x, z + 1), d = corner(x + 1, z + 1); I.push(a, c, b, b, c, d); continue; }
+      const i = z * N + x, k = [i, i + 1, i + N, i + N + 1], v = k.map(q => V[q]), g = k.map(q => H[q] - V[q] * STEP), w = k.map(q => (soft[q] ? 0 : 1)), alt = Math.abs(v[1] - v[2]) <= Math.abs(v[0] - v[3]);
+      // Interpolate across two triangles, so a cut corner makes one clean 45 degree wall.
+      const mixq = (q, s, t) => (alt ? (s + t <= 1 ? q[0] + (q[1] - q[0]) * s + (q[2] - q[0]) * t : q[3] + (q[2] - q[3]) * (1 - s) + (q[1] - q[3]) * (1 - t)) : s >= t ? q[0] + (q[1] - q[0]) * s + (q[3] - q[1]) * t : q[0] + (q[2] - q[0]) * t + (q[3] - q[2]) * s);
+      const v0 = Math.min(...v), v1 = Math.max(...v), mark = l => { const q = Math.min(1, Math.max(0, (l - v0) / (v1 - v0))); return v1 - v0 < 1.5 ? FACE(q) : q < 0.02 ? 0 : q > 0.98 ? 1 : 0.15 + q * 0.6; };
+      const at = (s, t) => {
+        const l = mixq(v, s, t), e = Math.floor(l + 1e-4), f = Math.max(0, l - e), h = l + (FACE(f) - f) * mixq(w, s, t), px = x + s, pz = z + t, j = metal || f < 0.05 || f > 0.95 ? 0 : 0.34 * mixq(w, s, t);
+        return [px + jag(px, pz, 1) * j, h * STEP + mixq(g, s, t) + jag(px, pz, 3) * j * 0.8, pz + jag(px, pz, 2) * j, 1 + mark(l)];
+      };
+      const M = [0, 1, 2, 3].map(t => [0, 1, 2, 3].map(s => at(s / 3, t / 3)));
+      for (let t = 0; t < 3; t++) for (let s = 0; s < 3; s++) { const a = M[t][s], b = M[t][s + 1], c = M[t + 1][s], d = M[t + 1][s + 1]; if (alt) { facet(a, c, b); facet(b, c, d); } else { facet(a, c, d); facet(a, d, b); } }
+    }
+    // The outer rim drops away like a slab cut out of the planet.
+    const side = (xa, za, xb, zb) => { const top = (x, z) => Math.max(H[z * N + x], map.water > -10 ? map.water : -99), a = [xa, top(xa, za), za, 2], b = [xb, top(xb, zb), zb, 2], c = [xa, low, za, 1.2], d = [xb, low, zb, 1.2]; facet(a, c, b); facet(b, c, d); };
+    for (let x = tx; x < x1; x++) { if (!tz) side(x + 1, 0, x, 0); if (z1 === S) side(x, S, x + 1, S); }
+    for (let z = tz; z < z1; z++) { if (!tx) side(0, z, 0, z + 1); if (x1 === S) side(S, z + 1, S, z); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); geo.setAttribute('aFace', new THREE.Float32BufferAttribute(F, 1)); const box = geo.computeBoundingSphere() || geo.boundingSphere;
+    // Flat ground never shades anything, so only the walls need to be drawn into the shadow map.
+    for (const [list, walls] of [[I, false], [W, true]]) if (list.length) { const g = new THREE.BufferGeometry(); g.attributes = geo.attributes; g.boundingSphere = box; g.setIndex(n > 65535 ? new THREE.Uint32BufferAttribute(list, 1) : new THREE.Uint16BufferAttribute(list, 1)); out.push([g, walls]); }
+  }
+  return out;
 }
 
 export function buildTerrain(renderer, map, invalidate) {
@@ -88,29 +133,24 @@ export function buildTerrain(renderer, map, invalidate) {
   }
   x.putImageData(im, 0, 0); quad.geometry.dispose(); paint.dispose();
 
-  const geo = new THREE.BufferGeometry(), pos = new Float32Array(N * N * 3), uv = new Float32Array(N * N * 2), nor = new Float32Array(N * N * 3), idx = new Uint32Array(S * S * 6), H = map.heights;
-  for (let z = 0; z < N; z++) for (let xx = 0; xx < N; xx++) {
-    const i = z * N + xx; pos[i * 3] = xx; pos[i * 3 + 1] = H[i]; pos[i * 3 + 2] = z; uv[i * 2] = xx / S; uv[i * 2 + 1] = z / S;
-    const dx = H[z * N + Math.min(S, xx + 1)] - H[z * N + Math.max(0, xx - 1)], dz = H[Math.min(S, z + 1) * N + xx] - H[Math.max(0, z - 1) * N + xx], L = Math.hypot(dx, 2, dz);
-    nor[i * 3] = -dx / L; nor[i * 3 + 1] = 2 / L; nor[i * 3 + 2] = -dz / L;
-  }
-  let k = 0; for (let z = 0; z < S; z++) for (let xx = 0; xx < S; xx++) { const i = z * N + xx; idx[k++] = i; idx[k++] = i + N; idx[k++] = i + 1; idx[k++] = i + 1; idx[k++] = i + N; idx[k++] = i + N + 1; }
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  const tiles = carve(map);
   // Scanned materials, blended by height so stones poke through grass instead of cross-fading.
   const flat = srgb => { const t = new THREE.DataArrayTexture(new Uint8Array([90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255, 90, 90, 90, 255]).map((q, i) => srgb || i % 4 > 1 ? q : 128), 1, 1, 4); t.needsUpdate = true; return t; };
   const G = GROUND[map.theme], gu = { gc: { value: flat(true) }, gn: { value: flat(false) }, wtex: { value: weights.texture }, ttex: { value: tint.texture }, gt: { value: G.map(l => new THREE.Vector3(...l[1])) }, gs: { value: G.map(l => l[2]) }, wy: { value: map.water }, pads: u.pads, nPads: u.nPads };
   loadGround(map.theme).then(t => { if (t) { gu.gc.value = t.c; gu.gn.value = t.n; invalidate(); } });
   const gmat = patchFog(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), s => {
     Object.assign(s.uniforms, gu);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP,vWN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP=position;vWN=normal;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aFace;varying vec3 vWP,vWN;varying float vFace;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP=position;vWN=normal;vFace=aFace;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      precision highp sampler2DArray;varying vec3 vWP,vWN;uniform sampler2DArray gc,gn;uniform sampler2D wtex,ttex;uniform vec3 gt[4];uniform float gs[4],wy;uniform vec4 pads[24];uniform int nPads;
+      precision highp sampler2DArray;varying vec3 vWP,vWN;varying float vFace;uniform sampler2DArray gc,gn;uniform sampler2D wtex,ttex;uniform vec3 gt[4];uniform float gs[4],wy;uniform vec4 pads[24];uniform int nPads;
       vec3 gN;float gR,gM;vec3 gE;
       float gh(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
       // One projected layer: colour in rgb, height in a. Adds its tilt to dn. Two rotated scales hide the repeat.
-      vec4 lay(int i,vec2 p,vec2 dx,vec2 dy,float mx,out vec2 dn){float s=gs[i];vec3 u=vec3(p*s,float(i));vec2 q=mat2(.79,.61,-.61,.79)*p*s*.43+.37;
-        vec3 a=textureGrad(gc,u,dx*s,dy*s).rgb,b=textureGrad(gc,vec3(q,float(i)),dx*s*.43,dy*s*.43).rgb;vec3 m=textureGrad(gn,u,dx*s,dy*s).rgb,n=textureGrad(gn,vec3(q,float(i)),dx*s*.43,dy*s*.43).rgb;
-        vec2 nb=(n.xy-.5)*mat2(.79,.61,-.61,.79);dn=mix(m.xy-.5,nb,mx)*2.;return vec4(mix(a,b,mx)*gt[i],mix(m.z,n.z,mx));}
+      // Most ground is wholly one scale or the other, and then the unused one is never fetched.
+      vec4 lay(int i,vec2 p,vec2 dx,vec2 dy,float mx,out vec2 dn){float s=gs[i];vec4 r=vec4(0.);dn=vec2(0.);
+        if(mx<.99){vec3 u=vec3(p*s,float(i)),m=textureGrad(gn,u,dx*s,dy*s).rgb;r=vec4(textureGrad(gc,u,dx*s,dy*s).rgb,m.z)*(1.-mx);dn=(m.xy-.5)*(1.-mx);}
+        if(mx>.01){const mat2 T=mat2(.79,.61,-.61,.79);vec3 q=vec3(T*p*s*.43+.37,float(i));vec2 X=T*dx*s*.43,Y=T*dy*s*.43;vec3 n=textureGrad(gn,q,X,Y).rgb;r+=vec4(textureGrad(gc,q,X,Y).rgb,n.z)*mx;dn+=(n.xy-.5)*T*mx;}
+        dn*=2.;return vec4(r.rgb*gt[i],r.a);}
       ${map.theme === 'metal' ? `
       // Metal world: large machined panels, recessed seams, service channels with light strips.
       float pan(vec2 p,float s,out float id,out vec2 c){vec2 q=p/s,i=floor(q),f=fract(q);float k=gh(i+s);vec2 z=vec2(1.);if(k<.3){f.x*=2.;i.x+=floor(f.x)*.5;f.x=fract(f.x);z.x=.5;}else if(k<.6){f.y*=2.;i.y+=floor(f.y)*.5;f.y=fract(f.y);z.y=.5;}c=i;id=gh(i*3.1+s);vec2 e=min(f,1.-f)*z;return min(e.x,e.y)*s;}
@@ -120,7 +160,7 @@ export function buildTerrain(renderer, map, invalidate) {
       ${map.theme === 'lava' ? 'vec3 vor(vec2 p){vec2 i=floor(p),f=fract(p);float a=9.,b=9.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y);float n=gh(i+g);vec2 o=vec2(n,gh(i+g+n+3.7));float d=length(g+o-f);if(d<a){b=a;a=d;}else if(d<b)b=d;}return vec3(a,b-a,0.);}' : ''}`)
       .replace('#include <color_fragment>', `
       {vec2 p=vWP.xz,uv0=p/mapSize;vec4 w=texture2D(wtex,uv0),t=texture2D(ttex,uv0);vec4 nz=texture2D(noise,p*.021),nf=texture2D(noise,p*.13);gN=normalize(vWN);gE=vec3(0.);gM=0.;
-       vec2 dx=dFdx(p),dy=dFdy(p);float mx=smoothstep(.35,.65,nz.g),cl=w.g;vec2 d0,dn=vec2(0.);vec3 c=vec3(0.);
+       vec2 dx=dFdx(p),dy=dFdy(p);float mx=smoothstep(.44,.56,nz.g),face=vFace-1.,cl=vFace<.5?0.:smoothstep(.01,.07,face+(nf.g-.5)*.04)*(1.-smoothstep(.93,.97,face+(nf.g-.5)*.09));vec2 d0,dn=vec2(0.);vec3 c=vec3(0.);
        ${map.theme === 'metal' ? `
         for(int i=0;i<nPads;i++){vec2 q=abs(p-pads[i].xy);gPad=max(gPad,step(max(max(q.x,q.y),(q.x+q.y)*.7637),pads[i].z+.4));}
         float a,b;vec2 ci;float d=pan(p,8.,a,ci);float e=.03;float h0=mh(p);vec2 hg=vec2(mh(p+vec2(e,0.))-h0,mh(p+vec2(0.,e))-h0)/e;float far=1.-smoothstep(.04,.2,fwidth(p.x)+fwidth(p.y));
@@ -133,16 +173,20 @@ export function buildTerrain(renderer, map, invalidate) {
         if(a>.86&&a<.9){float r=abs(length(fract(p/8.)*8.-4.)-1.4);c=mix(c,vec3(.8,.45,.06),(1.-smoothstep(.06,.1,r)));}
         float rust=smoothstep(.56,.74,nz.b*.7+nf.r*.4);c=mix(c,vec3(.12,.06,.035)*(.6+nf.b),rust*.45);gR=mix(gR,.85,rust*.6);gM*=1.-rust*.6;
         gN=normalize(gN+vec3(-hg.x,0.,-hg.y)*(1.-cl)*.9*mix(.35,1.,far)+vec3(dn.x,0.,-dn.y)*(1.-cl));` : `
-        float hs[4];vec3 cs[4];vec2 ds[4];float ws[4];ws[0]=1.;ws[1]=w.r;ws[2]=w.a*.9;ws[3]=w.b;ws[0]*=(1.-w.r)*(1.-w.b);ws[1]*=1.-w.b;for(int i=0;i<2;i++)ws[i]*=1.-w.a*.9;
+        if(cl<.99){float hs[4];vec3 cs[4];vec2 ds[4];float ws[4];ws[0]=1.;ws[1]=w.r;ws[2]=w.a*.9;ws[3]=w.b;ws[0]*=(1.-w.r)*(1.-w.b);ws[1]*=1.-w.b;for(int i=0;i<2;i++)ws[i]*=1.-w.a*.9;
         float top=0.;for(int i=0;i<4;i++){hs[i]=0.;if(ws[i]>.004){vec4 q=lay(i,p,dx,dy,mx,ds[i]);cs[i]=q.rgb;hs[i]=ws[i]+q.a*.55*smoothstep(0.,.2,ws[i]);top=max(top,hs[i]);}}
         float sum=0.;gR=0.;for(int i=0;i<4;i++)if(ws[i]>.004){float k=max(0.,hs[i]-top+.16);sum+=k;vec3 q=cs[i];float r=.93;if(i==2){float l=dot(q,vec3(.33));q=mix(vec3(l),q,.25)*vec3(.95,1.03,1.16)*1.25;r=.42;gM+=k*.75;}c+=q*k;dn+=ds[i]*k;gR+=r*k;}
-        c/=sum;dn/=sum;gR/=sum;gM/=sum;gN=normalize(gN+vec3(dn.x,0.,-dn.y)*1.15);`}
-       if(cl>.01){vec3 bw=pow(abs(vWN),vec3(4.));bw/=bw.x+bw.y+bw.z;vec2 px=vec2(vWP.z,-vWP.y),pz=vec2(vWP.x,-vWP.y),da,db,dc;vec3 X=dFdx(vWP),Y=dFdy(vWP);
-         vec4 A=lay(2,px,vec2(X.z,-X.y),vec2(Y.z,-Y.y),mx,da),B=lay(2,pz,vec2(X.x,-X.y),vec2(Y.x,-Y.y),mx,db),C=lay(2,p,dx,dy,mx,dc);vec4 q=A*bw.x+B*bw.z+C*bw.y;
+        c/=sum;dn/=sum;gR/=sum;gM/=sum;gN=normalize(gN+vec3(dn.x,0.,-dn.y)*1.15);}`}
+       if(cl>.01){vec3 bw=pow(abs(vWN),vec3(4.));bw/=bw.x+bw.y+bw.z;vec2 px=vec2(vWP.z,-vWP.y),pz=vec2(vWP.x,-vWP.y),da=vec2(0.),db=da,dc=da;vec3 X=dFdx(vWP),Y=dFdy(vWP);
+         bw=max(bw-.06,0.);bw/=bw.x+bw.y+bw.z;vec4 A=vec4(0.),B=A,C=A;if(bw.x>0.)A=lay(2,px,vec2(X.z,-X.y),vec2(Y.z,-Y.y),mx,da);if(bw.z>0.)B=lay(2,pz,vec2(X.x,-X.y),vec2(Y.x,-Y.y),mx,db);if(bw.y>0.)C=lay(2,p,dx,dy,mx,dc);vec4 q=A*bw.x+B*bw.z+C*bw.y;
          vec3 nn=normalize(normalize(vWN)+(vec3(0.,da.y,da.x)*bw.x+vec3(db.x,db.y,0.)*bw.z+vec3(dc.x,0.,-dc.y)*bw.y)*1.5);
          ${map.theme === 'metal' ? 'q.rgb=vec3(.05,.058,.07)*(.5+dot(q.rgb,vec3(.33))*4.);float rib=smoothstep(.42,.5,abs(fract((vWP.x+vWP.z)*.5)-.5));q.rgb*=1.-.6*rib;gE+=vec3(.08,.62,1.)*2.2*smoothstep(.09,.05,abs(vWP.y-1.05))*smoothstep(1.2,2.2,length(vWN.xz)/max(.05,vWN.y));' : ''}
          float k=smoothstep(.25,.6,cl+(q.a-.5)*.5);c=mix(c,q.rgb,k);gN=normalize(mix(gN,nn,k));gR=mix(gR,${map.theme === 'metal' ? '.5' : '.9'},k);gM=mix(gM,${map.theme === 'metal' ? '.6' : '0.'},k);}
-       c*=t.rgb*2.*t.a;
+       c*=t.rgb*2.*mix(t.a,1.,cl*.6);
+       // Rock is dark and damp at the foot, strata run along it, and the lip is worn pale.
+       if(cl>.01){float band=texture2D(noise,vec2(vWP.y*.09,(vWP.x+vWP.z)*.004)).g;c*=mix(1.,mix(.5,1.1,smoothstep(0.,.75,face))*(.72+.56*band)+smoothstep(.8,.95,face)*.28,cl);}
+       // Turf thins to pale earth along a ledge, and each level up is a little lighter.
+       c*=mix(1.,1.32,smoothstep(.84,.95,face)*(1.-smoothstep(.97,1.,face))*step(.5,vFace)*(1.-cl))*(.94+.06*clamp((vWP.y-wy*step(-10.,wy))*.25,0.,3.));
        ${map.theme === 'green' ? `
        // Cool grass in the hollows, ochre on exposed ridges. Ore keeps its silver colour.
        float meadow=(1.-cl)*(1.-w.a)*(1.-w.b);
@@ -157,7 +201,8 @@ export function buildTerrain(renderer, map, invalidate) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(gR,.05,1.);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=gM;')
       .replace('#include <normal_fragment_maps>', 'normal=normalize((viewMatrix*vec4(gN,0.)).xyz);').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=gE;');
   }, 'ground-' + map.theme);
-  const ground = new THREE.Mesh(geo, gmat); ground.receiveShadow = true; ground.castShadow = true; group.add(ground);
+  // Drawn after everything that stands on it, so hidden ground is never shaded.
+  for (const [geo, walls] of tiles) { const m = new THREE.Mesh(geo, gmat); m.receiveShadow = true; m.castShadow = walls; m.renderOrder = 0.5; group.add(m); }
 
   let water = null;
   if (map.water > -10) {
@@ -186,5 +231,5 @@ export function buildTerrain(renderer, map, invalidate) {
     }));
     water.renderOrder = 1; group.add(water);
   }
-  return { group, water, mini, theme: T, dispose() { geo.dispose(); weights.dispose(); tint.dispose(); ht.dispose(); mt.dispose(); ground.material.dispose(); } };
+  return { group, water, mini, theme: T, dispose() { for (const [g] of tiles) g.dispose(); weights.dispose(); tint.dispose(); ht.dispose(); mt.dispose(); gmat.dispose(); } };
 }

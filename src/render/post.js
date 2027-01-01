@@ -8,9 +8,11 @@ const GRADE = { // [shadow tint, highlight tint, saturation, contrast]
   tropic: [[0.0, 0.014, 0.026], [1.03, 1.0, 0.95], 1.1, 1.06], lava: [[0.014, 0.0, 0.018], [1.06, 0.98, 0.9], 1.08, 1.1], metal: [[0.0, 0.023, 0.061], [1.04, 1.0, 0.98], 1.1, 1.14],
 };
 
+// The compact HDR format needs an extension that some phones lack. Without it, use the next best buffer.
+const hdr = r => { const gl = r.getContext(); return gl.getExtension('EXT_color_buffer_float') ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : gl.getExtension('EXT_color_buffer_half_float') ? { type: THREE.HalfFloatType } : { type: THREE.UnsignedByteType }; };
 export class Post {
   constructor(r, cam) {
-    this.r = r; this.cam = cam; this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
+    this.r = r; this.cam = cam; this.rt = new THREE.WebGLRenderTarget(4, 4, { ...hdr(r), samples: 4, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) });
     this.aoRT = new THREE.WebGLRenderTarget(2, 2, { depthBuffer: false });
     this.ao = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { d: { value: this.rt.depthTexture }, P: { value: new THREE.Matrix4() }, I: { value: new THREE.Matrix4() }, px: { value: new THREE.Vector2() } }, vertexShader: VS, fragmentShader: `
       precision highp float;varying vec2 v;uniform sampler2D d;uniform mat4 P,I;uniform vec2 px;
@@ -27,7 +29,7 @@ export class Post {
     this.quad = new FullScreenQuad(this.ao);
     // Keep the bloom pyramid small. Filter out ordinary daylight before
     // downsampling so a tracer can glow without washing out the entire field.
-    this.glow = Array.from({ length: 4 }, () => new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false }));
+    this.glow = Array.from({ length: 4 }, () => new THREE.WebGLRenderTarget(2, 2, { ...hdr(r), depthBuffer: false }));
     this.down = new THREE.ShaderMaterial({
       depthWrite: false, depthTest: false, vertexShader: VS,
       uniforms: { src: { value: null }, stepUV: { value: new THREE.Vector2() }, threshold: { value: 0 } },
@@ -64,10 +66,10 @@ export class Post {
           vec3 c=texture2D(sceneColor,v).rgb;
           vec3 b=.25*(texture2D(sceneColor,v+x).rgb+texture2D(sceneColor,v-x).rgb+
                       texture2D(sceneColor,v+y).rgb+texture2D(sceneColor,v-y).rgb);
-          // Smooth high-contrast edges while keeping the texture inside each plate.
+          // Multisampling handles edges. Sharpen only the texture inside each plate.
           vec3 diff=abs(c-b);
           float edge=smoothstep(.06,.32,max(diff.r,max(diff.g,diff.b)));
-          c=max(vec3(0.),mix(c,b,mix(-.19,.36,edge)));
+          c=max(vec3(0.),mix(c,b,-.22*(1.-edge)));
           vec2 u=px*vec2(1.,-1.);
           float a=.25*(texture2D(ao,v+u).r+texture2D(ao,v-u).r+texture2D(ao,v+px).r+texture2D(ao,v-px).r);
           c*=mix(vec3(.08,.13,.21),vec3(1.),a);
@@ -98,6 +100,7 @@ export class Post {
     this.ao.uniforms.px.value.set(1 / W, 1 / H);
     this.grade.uniforms.px.value.set(1 / W, 1 / H);
   }
+  samples(n) { if (this.rt.samples !== n) { this.rt.samples = n; this.rt.dispose(); } }
   pass(material, target) {
     this.quad.material = material;
     this.r.setRenderTarget(target);

@@ -1,14 +1,14 @@
-import { test } from 'node:test'; import assert from 'node:assert/strict'; import { mk, run, add } from './helpers.js';
+import { test } from 'node:test'; import assert from 'node:assert/strict'; import { mk, run, add, field } from './helpers.js';
 const W = (o = {}) => mk({ map: 'metalheart', comEnds: false, ...o });
 const rich = w => { for (const p of w.players) { p.metal = p.energy = 900; } };
 const far = w => { const p = w.players[0]; return [p.sx + 70, p.sz + 20]; };
 test('long-range radar sees twice as far as a radar tower, and through jamming close in', () => {
-  const see = (set, dx, jam) => { const w = W(), p = w.players[0]; w.units.filter(u => u.def.key === 'com' && u.owner === 0); if (set) add(w, set, 0, p.sx, p.sz + 6); const t = add(w, 'd_solar', 1, p.sx + dx, p.sz + 6); if (jam) add(w, 'd_jammer', 1, p.sx + dx + 5, p.sz + 6); run(w, 3, () => { rich(w); }); return w.vis(0, t); };
+  const see = (set, dx, jam) => { const w = field(0), p = w.players[0]; w.units.filter(u => u.def.key === 'com' && u.owner === 0); if (set) add(w, set, 0, p.sx, p.sz + 6); const t = add(w, 'd_solar', 1, p.sx + dx, p.sz + 6); if (jam) add(w, 'd_jammer', 1, p.sx + dx + 5, p.sz + 6); run(w, 3, () => { rich(w); }); return w.vis(0, t); };
   assert.equal(see('a_radar', 50), 1); assert.equal(see('a_radar', 100), 0); assert.equal(see('a_lradar', 100), 1);
   assert.equal(see('a_radar', 50, true), 0); assert.equal(see('a_lradar', 50, true), 1); assert.equal(see('a_lradar', 100, true), 0);
 });
 test('radar travels with the walker, truck and plane', () => {
-  for (const [k, r] of [['wradar', 60], ['vradar', 78], ['aradar', 100]]) { const w = W(), p = w.players[0], u = add(w, 'a_' + k, 0, p.sx + 5, p.sz), t = add(w, 'd_solar', 1, p.sx + 5 + r - 6, p.sz); run(w, 3, () => { rich(w); }); assert.equal(w.vis(0, t), 1, k); u.on = false; run(w, 2); if (w.vis(0, t) !== 0) assert.fail(k + ' still sees when off'); }
+  for (const [k, r] of [['wradar', 60], ['vradar', 78], ['aradar', 100]]) { const w = field(0), p = w.players[0], u = add(w, 'a_' + k, 0, p.sx + 5, p.sz), t = add(w, 'd_solar', 1, p.sx + 5 + r - 6, p.sz); run(w, 3, () => { rich(w); }); assert.equal(w.vis(0, t), 1, k); u.on = false; run(w, 2); if (w.vis(0, t) !== 0) assert.fail(k + ' still sees when off'); }
 });
 test('a missile battery needs radar, and hits what nobody can see', () => {
   for (const radar of [0, 1]) { const w = W(), [x, z] = far(w), p = w.players[0]; add(w, 'a_battery', 0, p.sx + 6, p.sz + 6); if (radar) add(w, 'a_lradar', 0, p.sx - 6, p.sz + 6); const t = add(w, 'd_fusion', 1, x, z); run(w, 25, () => { rich(w); }); if (radar) { assert.equal(w.vis(0, t), 1); assert.ok(t.hp < t.def.hp, 'damaged'); } else assert.equal(t.hp, t.def.hp, 'untouched'); }

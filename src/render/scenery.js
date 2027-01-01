@@ -38,19 +38,28 @@ function palm(seed) {
 }
 function tuft(cell, seed, n = 6) { const k = new Cards(seed); for (let i = 0; i < n; i++) { const a = k.r(3.1416), g = i * 2.4, d = i ? 0.42 : 0, s = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), z = k.r(0.35, 0.6); k.strip(cell, new THREE.Vector3(Math.cos(g) * d, -0.03, Math.sin(g) * d), new THREE.Vector3(-s.z * 0.12, 1, s.x * 0.12), s, z * 0.8, z, 0, 1, () => V.set(0, 1, 0)); } return k.done(); }
 
+// The quiver tree scan's own leaves are too small to see. Grow a rosette wherever it has some.
+function quiver(parts, size, seed) {
+  const [wood, leaves] = [...parts].sort((a, b) => a.geo.attributes.position.count - b.geo.attributes.position.count), p = leaves.geo.attributes.position, tips = [], k = new Cards(seed);
+  for (let i = 0; i < p.count; i++) { let t = tips.find(t => Math.hypot(t.x / t.n - p.getX(i), t.y / t.n - p.getY(i), t.z / t.n - p.getZ(i)) < 0.17); if (!t) tips.push(t = { x: 0, y: 0, z: 0, n: 0 }); t.x += p.getX(i); t.y += p.getY(i); t.z += p.getZ(i); t.n++; }
+  for (const t of tips) { const c = new THREE.Vector3(t.x, t.y, t.z).multiplyScalar(size / t.n); for (let i = 0; i < 8; i++) { const a = i * 2.39996 + k.r(0.4), d = new THREE.Vector3(Math.cos(a), 1.1 - i * 0.13, Math.sin(a)).normalize(); k.strip(3, c, d, new THREE.Vector3(-Math.sin(a), 0, Math.cos(a)), size * k.r(0.08, 0.3), size * 0.2, 0.35, 2, q => V.set(q.x - c.x, 0.5 * size, q.z - c.z).normalize()); } }
+  return [wood.geo.clone().scale(size, size, size), wood, k.done()];
+}
+
 export function buildScenery(scene, world, P) {
   const map = world.map, th = map.theme, index = new Map(), made = [], sway = `#include <begin_vertex>\n#ifdef USE_INSTANCING\n{float a=wt*1.4+instanceMatrix[3].x*.7+instanceMatrix[3].z*.5;transformed.xz+=vec2(sin(a),cos(a*.8))*.012*max(0.,position.y)*max(0.,position.y);}\n#endif`;
-  const leaf = patchFog(new THREE.MeshStandardMaterial({ map: P.leaf, alphaMap: P.alpha, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.72, envMapIntensity: 0.9 }), s => {
+  const leaf = patchFog(new THREE.MeshStandardMaterial({ map: P.leaf, alphaMap: P.alpha, alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.72, envMapIntensity: 0.9 }), s => {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', sway);
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=diffuseColor.rgb*vec3(.10,.12,.05);');
   }, 'leaf');
   const bark = patchFog(new THREE.MeshStandardMaterial({ map: P.bark, roughness: 0.9, color: th === 'tropic' ? 0xffe2b8 : th === 'lava' ? 0x5a5050 : 0xd8c8b4 }), null, 'bark');
   const scan = (q, tint) => patchFog(new THREE.MeshStandardMaterial({ map: q.map, normalMap: q.nor, roughness: 0.9, color: tint }), null, 'scan');
   const old = patchFog(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: th === 'metal' ? 0.6 : 0.1, roughness: 0.6 }), null, 'old');
+  const blade = patchFog(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), q => { q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform float wt;').replace('#include <begin_vertex>', sway.replace('*.012', '*.3')); q.fragmentShader = q.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;'); }, 'blade');
   const pick = { green: ['namaqualand_boulder_05', 'rock_moss_set_01_0', 'rock_moss_set_01_3'], desert: ['namaqualand_boulder_03', 'namaqualand_boulder_05', 'rock_07'], ice: ['namaqualand_boulder_05', 'moon_rock_01', 'rock_09'], tropic: ['namaqualand_boulder_05', 'rock_moss_set_01_1', 'rock_moss_set_01_4'], lava: ['rock_07', 'rock_09', 'moon_rock_01'], metal: ['moon_rock_01', 'rock_09', 'moon_rock_01'] }[th].map(n => P.mesh[n] || P.mesh.rock_07);
   const tint = { green: 0xcfcabc, desert: 0xffe0c4, ice: 0xb8cce0, tropic: 0xe0d8c4, lava: 0x4a4242, metal: 0x56606a }[th], rockMat = pick.map(m => m.map(q => scan(q, tint)));
   const kinds = { // each look is a list of [geometry, material]
-    tree: { green: () => [[fir(0, 4.1, 11), [leaf, bark]], [broad(1, 3.1, 1.25, 23), [leaf, bark]], [fir(0, 3.2, 37), [leaf, bark]], [broad(1, 3.6, 1.45, 41), [leaf, bark]]], ice: () => [[fir(6, 4, 11), [leaf, bark]], [fir(6, 3.1, 53), [leaf, bark]], [fir(0, 3.5, 71), [leaf, bark]]], tropic: () => [[palm(5), [leaf, bark]], [palm(977), [leaf, bark]], [broad(7, 2.1, 1.2, 9), [leaf, bark]]], desert: () => [P.mesh.quiver_tree_01.map(q => [q.geo.clone().scale(2.1, 2.1, 2.1), scan(q, 0xffffff)]), [tuft(5, 5, 4).scale(1.1, 1.1, 1.1), [leaf, bark]], P.mesh.quiver_tree_01.map(q => [q.geo.clone().scale(1.6, 1.6, 1.6), scan(q, 0xf0e8dc)])], lava: () => [0, 1].map(v => [featureGeo('tree', 'lava', v), old]), metal: () => [[featureGeo('tree', 'lava', 0), old]] }[th](),
+    tree: { green: () => [[fir(0, 4.1, 11), [leaf, bark]], [broad(1, 3.1, 1.25, 23), [leaf, bark]], [fir(0, 3.2, 37), [leaf, bark]], [broad(1, 3.6, 1.45, 41), [leaf, bark]]], ice: () => [[fir(6, 4, 11), [leaf, bark]], [fir(6, 3.1, 53), [leaf, bark]], [fir(0, 3.5, 71), [leaf, bark]]], tropic: () => [[palm(5), [leaf, bark]], [palm(977), [leaf, bark]], [broad(7, 2.1, 1.2, 9), [leaf, bark]]], desert: () => [(([g, q, l]) => [[g, scan(q, 0xffffff)], [l, [leaf, bark]]])(quiver(P.mesh.quiver_tree_01, 2.1, 9)), [tuft(5, 5, 4).scale(1.1, 1.1, 1.1), [leaf, bark]], (([g, q, l]) => [[g, scan(q, 0xf0e8dc)], [l, [leaf, bark]]])(quiver(P.mesh.quiver_tree_01, 1.6, 31))], lava: () => [0, 1].map(v => [featureGeo('tree', 'lava', v), old]), metal: () => [[featureGeo('tree', 'lava', 0), old]] }[th](),
     rock: pick.map((m, i) => m.map((q, j) => [q.geo.clone().scale(2, 1.7, 2).translate(0, -0.22, 0), rockMat[i][j]])), scrap: [[featureGeo('scrap', th, 0), old]],
   };
   // Instances are grouped into map tiles so anything off screen, or outside the shadow view, is skipped.
@@ -67,9 +76,11 @@ export function buildScenery(scene, world, P) {
   // Ground cover. Uses its own random stream so it can never disturb the simulation.
   let sd = 77; const R = () => (sd = (sd * 16807 + 11) % 2147483647) / 2147483647;
   const place = (look, n, test, size, tone, shadow, far) => { const items = []; for (let t = 0; t < n * 6 && items.length < n; t++) { const x = R() * map.W, z = R() * map.W, y = heightAt(map, x, z), sl = Math.abs(heightAt(map, Math.min(map.W, x + 0.5), z) - y) + Math.abs(heightAt(map, x, Math.min(map.W, z + 0.5)) - y); if (y < map.water + 0.5 || !test(x, z, sl) || map.metal[Math.floor(z) * map.W + Math.floor(x)] && !map.allMetal) continue; const q = size * (0.55 + R() * 0.9); const m = new THREE.Matrix4().compose(V.set(x, y - 0.02 * q, z), Q.setFromAxisAngle(UP, R() * 7), V2.set(q, q * (0.7 + R() * 0.6), q)); const b = tone + R() * 0.4; items.push({ x, z, m, c: new THREE.Color(b, b, b * 0.94) }); } emit(look, items, shadow, far); };
-  const A = map.W * map.W / 36864, grass = { green: [4, 9000, 0.7], tropic: [4, 6000, 0.7], desert: [5, 1700, 0.75] }[th]; if (grass) place([tuft(grass[0], 3), [leaf, bark]], Math.round(A * grass[1]), (x, z, s) => s < 0.6 && vnoise(x / 7, z / 7, 3) + R() * 0.3 > 0.62, grass[2], 1.15, false, 95);
+  const A = map.W * map.W / 36864, grass = { green: [15000, 1.15], tropic: [11000, 1.15], desert: [4200, 1], ice: [2600, 0.9] }[th];
+  // Blades are real triangles: crisp when multisampled, and far cheaper to fill than cut-out cards.
+  if (grass) place([featureGeo('grass', th), blade], Math.round(A * grass[0]), (x, z, s) => s < 0.6 && vnoise(x / 7, z / 7, 3) + R() * 0.3 > 0.6, grass[1], 0.75, false, 95);
   if (th === 'green' || th === 'tropic') place([broad(th === 'green' ? 1 : 7, 0.5, 0.55, 5), [leaf, bark]], Math.round(A * 420), (x, z, s) => s < 0.6 && vnoise(x / 11, z / 11, 21) + R() * 0.2 > 0.68, 1, 0.7, true, 130);
   // Pebbles are only a few pixels across. Keep full scans for reclaimable rocks.
-  if (th !== 'metal') place([featureGeo('rock', th, 0), old], Math.round(A * 1140), (x, z, s) => s < 1.3 && vnoise(x / 9, z / 9, 8) + R() * 0.3 + s * 0.25 > 0.72, 0.18, 0.28, false, 60);
+  if (th !== 'metal') place([featureGeo('pebble', th), old], Math.round(A * 1140), (x, z, s) => s < 1.3 && vnoise(x / 9, z / 9, 8) + R() * 0.3 + s * 0.25 > 0.72, 0.18, 0.28, false, 60);
   return { lod(dist) { for (const [m, far] of cover) m.visible = dist < far; }, drop(id) { const e = index.get(id); if (!e) return; for (const m of e[0]) { m.setMatrixAt(e[1], M.makeScale(0, 0, 0)); m.instanceMatrix.needsUpdate = true; } index.delete(id); }, dispose() { for (const m of made) { scene.remove(m); m.geometry.dispose(); m.dispose(); } } };
 }

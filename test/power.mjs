@@ -91,10 +91,12 @@ function install() {
   };
 }
 
-for (const kind of [chromium, firefox]) {
+// Narrow a run with BROWSER=chromium WIDTH=1440 SCENES=base,battle.
+const only = (k, v) => !process.env[k] || process.env[k].split(',').includes(String(v));
+for (const kind of [chromium, firefox].filter(k => only('BROWSER', k.name()))) {
   const b = await kind.launch(kind === chromium ? { args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] } : {});
   try {
-    for (const [width, height, deviceScaleFactor] of [[1440, 860, 2], [3440, 1440, 1]]) {
+    for (const [width, height, deviceScaleFactor] of [[1440, 860, 2], [3440, 1440, 1]].filter(v => only('WIDTH', v[0]))) {
       const p = await b.newPage({ viewport: { width, height }, deviceScaleFactor });
       p.on('pageerror', console.error);
       await p.addInitScript(install);
@@ -103,7 +105,7 @@ for (const kind of [chromium, firefox]) {
         Math.random = () => (state = state * 16807 % 2147483647) / 2147483647;
       });
       await p.goto('http://localhost:' + (process.env.PORT || 8099));
-      for (const scene of ['menu', 'base', 'paused', 'battle']) {
+      for (const scene of ['menu', 'base', 'paused', 'battle'].filter(v => only('SCENES', v))) {
         if (scene === 'paused') await p.getByText('Menu', { exact: true }).click();
         else await p.evaluate(setup, scene);
         await p.waitForTimeout(4000);
