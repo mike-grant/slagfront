@@ -47,7 +47,7 @@ The game draws every screen refresh up to about 60 a second. **Menu → Graphics
 2. Build **Solar Collectors**, or **Wind Generators** if the map is windy.
 3. Build a **Walker Plant** or **Vehicle Plant**, then make two or three construction units.
 4. Expand to more deposits. Steam vents, shown as orange triangles on the small map, take a **Geothermal Plant**.
-5. Hold your ground with towers, then push with an army. Protect your Commander: by default, losing it loses the game.
+5. Hold your ground with towers, then push with an army. Protect your Commander: by default, losing it loses the game. To fight on without one, set **When a Commander dies** to **The battle goes on** when you set up the battle.
 
 | Control | Action |
 | --- | --- |
