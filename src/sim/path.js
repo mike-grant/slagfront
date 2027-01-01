@@ -1,8 +1,9 @@
 // Grid A* with per-class connectivity labels, so impossible goals are snapped to
 // reachable ground up front instead of flooding the map.
 import { clamp } from './math.js';
-export const WALK = 1, TANK = 2, AMPH = 4, SHIP = 8;
-const CLS = [WALK, TANK, AMPH, SHIP];
+export const WALK = 1, TANK = 2, AMPH = 4, SHIP = 8, HOP = 16; // HOP: walks, and jumps any cliff in the way
+export const foot = cls => (cls === HOP ? WALK : cls); // ground a class can stand on, as opposed to cross
+const CLS = [WALK, TANK, AMPH, SHIP, HOP];
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
 
 export class Pathfinder {
@@ -17,6 +18,7 @@ export class Pathfinder {
       let p = 0;
       if (x > 0 && z > 0 && x < S - 1 && z < S - 1) {
         if (s < 1.15 && depth < 1.2) p |= WALK;
+        if (s < 10 && depth < 1.2) p |= HOP;
         if (s < 0.8 && depth < 0.8) p |= TANK;
         if (s < 1.3 && !(map.lava && depth > 1)) p |= AMPH;
         if (map.water - hi > 1.1 && !map.lava) p |= SHIP;

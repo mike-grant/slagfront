@@ -4,7 +4,7 @@
 import { World } from './sim/world.js';
 import { DEFS, W_BY_ID } from './sim/defs.js';
 
-export const SAVE_V = 3; // 3: block terrain. Older battles were fought over different ground
+export const SAVE_V = 4; // 4: new weapons on old ships. 3: block terrain. Older battles cannot be resumed
 const defs = new Set(Object.values(DEFS)), plain = v => { const p = Object.getPrototypeOf(v); return p === Object.prototype || p === null; };
 const statics = map => { const m = new Map(); for (const k in map) if (map[k] && typeof map[k] === 'object') { m.set(map[k], [k]); if (Array.isArray(map[k])) map[k].forEach((o, i) => { if (o && typeof o === 'object') m.set(o, [k, i]); }); } return m; };
 // Search scratch space and caches are rebuilt rather than stored.
