@@ -57,4 +57,7 @@ const run = (mode, f) => new Promise((ok, no) => { const t = db.transaction('sav
 const store = (mode, f) => (db ? run(mode, f) : open().then(() => run(mode, f)));
 export const writeSave = s => store('readwrite', o => o.put({ v: SAVE_V, ...s }, 'skirmish'));
 export const readSave = () => store('readonly', o => o.get('skirmish')).then(s => (s && s.v === SAVE_V ? s : null));
+// How the last battle ended, kept until the next one ends.
+export const writeEnding = e => store('readwrite', o => o.put({ v: SAVE_V, ...e }, 'ending'));
+export const readEnding = () => store('readonly', o => o.get('ending')).then(e => (e && e.v === SAVE_V ? e : null));
 export const dropSave = () => store('readwrite', o => o.delete('skirmish'));

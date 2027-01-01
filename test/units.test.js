@@ -66,3 +66,8 @@ test('a Commander\'s death says who did it and how', () => {
   e = end((w, c) => w.kill(c, null, 'selfd')); assert.deepEqual([e.by, e.src, e.how], [-1, '', 'selfd']);
   e = end((w, c) => { const t = add(w, 'a_lifter', 0, c.x, c.z); w.board(t, c); t.flying = true; w.damage(t, 99999, add(w, 'd_aa', 1, c.x + 9, c.z)); }); assert.deepEqual([e.by, e.src, e.how], [1, 'd_aa', 'cargo']);
 });
+test('killing a Commander never costs you your own', () => {
+  for (const n of [2, 3]) { const w = mk({ map: n > 2 ? 'mesas' : 'greenhaven', players: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, faction: i % 2 ? 'd' : 'a', team: i, start: i })) }), me = com(w, 0), foe = com(w, 1); me.fire = foe.fire = 0; me.hp = me.def.hp * 0.3; me.x = me.px = foe.x + 4; me.z = me.pz = foe.z;
+    for (let i = 0; i < 8; i++) add(w, 'd_solar', 1, foe.x + 4 + (i % 4 - 1.5) * 4, foe.z + 4 + Math.floor(i / 4) * 4); w.step(); w.damage(foe, 99999, me, 0, true); assert.ok(foe.dead && !me.dead); run(w, 6); assert.ok(!me.dead && w.players[0].alive, `${n} players`); if (n === 2) assert.equal(w.over.team, 0); }
+});
+test('once a battle is won, losing your Commander does not undo it', () => { const w = mk(); w.kill(com(w, 1), 0, 'dead'); assert.equal(w.over.team, 0); w.kill(com(w, 0), 1, 'dead'); run(w, 2); assert.equal(w.over.team, 0); assert.ok(w.players[0].alive); });

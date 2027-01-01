@@ -999,7 +999,8 @@ export class World {
       if (!all && (t.team === team || t.def.sub)) continue;
       if (Math.abs(t.y + t.def.h * 0.5 - y) > aoe + t.def.h) continue; if (!all && t.flying && !(wd && wd.air)) continue;
       const q = Math.max(0, dist(x, z, t.x, t.z) - t.def.r * 0.8), f = t === direct ? 1 : 1 - 0.75 * Math.min(1, q / aoe);
-      this.damage(t, dmg * f * this.mul(wd, t), src, owner, all);
+      // Something blowing up as it dies (no weapon) can maul a Commander but not finish it, or killing one Commander would cost you your own.
+      this.damage(t, all && !wd && t.def.key === 'com' ? Math.min(dmg * f, t.hp - t.def.hp * 0.1) : dmg * f * this.mul(wd, t), src, owner, all);
     }
     const r = Math.ceil(aoe), W = this.W;
     if (dmg > 60) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
@@ -1041,11 +1042,11 @@ export class World {
     }
     if (d.key === 'com' && u.id === p.com) {
       this.ev.push({ t: 'comdead', owner: u.owner, by: by ?? -1, src: src ? src.def.id : '', how: u.in ? 'cargo' : how, x: u.x, z: u.z });
-      if (this.cfg.comEnds) this.defeat(p);
+      if (this.cfg.comEnds) { this.defeat(p); this.checkVictory(); } // settled at once: whatever blows up next cannot change the result
     }
   }
   defeat(p) {
-    if (!p.alive) return; p.alive = false; this.ev.push({ t: 'defeat', owner: p.i });
+    if (!p.alive || this.over) return; p.alive = false; this.ev.push({ t: 'defeat', owner: p.i });
     let n = 0; for (const u of this.units) if (u.owner === p.i && !u.dead) u.sd = 10 + (n++ * 7) % 60; // bases go up in a rolling chain
   }
 

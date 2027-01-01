@@ -9,13 +9,30 @@ class Base {
 export class LocalSession extends Base {
   constructor(cfg, me = 0, world) { super(cfg, me, world); this.q = []; this.local = true; }
   send(c) { this.q.push([this.me, c]); }
+  next() { const q = this.q; this.q = []; if (q.length && this.tape) this.tape.add(this.world.tick + 1, q); return q; }
   update(dt, onTick) {
     if (this.paused) { this.alpha = 1; return; }
     this.acc += dt * TPS * this.speed; const t0 = performance.now(); let n = 0;
-    while (this.acc >= 1) { const q = this.q; this.q = []; this.tick(q, onTick); this.acc--; n++; if (performance.now() - t0 > 30) { this.acc = Math.min(this.acc, 1); break; } }
+    while (this.acc >= 1 && !this.paused) { const q = this.next(); this.tick(q, onTick); this.acc--; n++; if (performance.now() - t0 > 30) { this.acc = Math.min(this.acc, 1); break; } }
     this.alpha = Math.min(1, this.acc);
   }
   leave() {}
+}
+// What is needed to play the end of a battle again: a snapshot at least a minute old, and every order since.
+export class Tape {
+  constructor() { this.snaps = []; this.orders = []; }
+  snap(tick, world) {
+    const s = this.snaps; if (s.length && tick - s[s.length - 1].tick < 20 * TPS) return; s.push({ tick, world });
+    while (s.length > 1 && tick - s[1].tick >= 60 * TPS) s.shift(); this.orders = this.orders.filter(o => o[0] > s[0].tick);
+  }
+  add(tick, q) { this.orders.push([tick, structuredClone(q)]); }
+}
+// Plays a tape. The same snapshot and orders give the same battle, so this is what happened and not a likeness.
+export class ReplaySession extends LocalSession {
+  constructor(e, world) { super(e.world.cfg, e.me, world); this.replay = e; this.orders = new Map(e.orders); }
+  send() {}
+  next() { return this.orders.get(this.world.tick + 1) || []; }
+  update(dt, onTick) { super.update(dt, onTick); if (!this.paused && this.world.tick >= this.replay.end + 4 * TPS) { this.paused = true; this.ended?.(); } }
 }
 export const TICKS_PER_TURN = 2;
 export class NetSession extends Base {
