@@ -107,7 +107,8 @@ class Particles { // GPU-animated billboards in a ring buffer
       vertexShader: `attribute vec4 aP,aV,aC,aS;uniform float t;varying vec2 q;varying vec4 c;varying float k,sd;
       void main(){float a=t-aP.w;k=a/aV.w;if(k<0.||k>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}
         vec3 p=aP.xyz+aV.xyz*a*(1.-.45*k*aS.w)+vec3(0.,aS.z*a*a*.5,0.);float s=mix(aS.x,aS.y,sqrt(k));q=position.xy;c=aC;sd=fract(aP.w*7.13+aP.x);
-        float r=sd*6.28+k*.7;vec2 o=mat2(cos(r),-sin(r),sin(r),cos(r))*position.xy*s;vec4 v=viewMatrix*vec4(p,1.);v.xy+=o;gl_Position=projectionMatrix*v;}`,
+        float r=sd*6.28+k*.7;vec2 o=mat2(cos(r),-sin(r),sin(r),cos(r))*position.xy*s;vec4 v=viewMatrix*vec4(p,1.);v.xy+=o;gl_Position=projectionMatrix*v;
+        v.z=min(v.z+s,-1.);vec4 e=projectionMatrix*v;gl_Position.z=e.z/e.w*gl_Position.w;}`, // as deep as a ball of its size, or the ground slices big ones in half
       fragmentShader: `varying vec2 q;varying vec4 c;varying float k,sd;
       float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
       void main(){float d=length(q);if(d>1.)discard;float z=n(q*2.4+sd*40.)*.6+n(q*5.+sd*90.)*.4;float a=${additive ? '(1.-d)*(1.-d)*(.5+z)*(1.-k)*1.9' : '(1.-smoothstep(.24,1.,d+(z-.38)*.52))*(1.-k)*smoothstep(0.,.12,k)'};

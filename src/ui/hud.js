@@ -88,7 +88,7 @@ export class Hud {
   }
   reasons(win) {
     const f = this.falls, P = this.w.players; if (win) return P.filter(p => p.team !== this.team && f[p.i]).map(p => f[p.i].text); const m = f[this.me]; if (!m) return [];
-    return m.com ? [m.text + ' That ends your game.', 'To play on without a Commander, untick "A dead Commander ends that player\'s game" when you set up the battle.'] : [m.text];
+    return m.com ? [m.text + ' That ends your game.', 'To play on without a Commander, choose "The battle goes on" when you set up the battle.'] : [m.text];
   }
   idlers() { return this.w.units.filter(u => u.owner === this.me && u.def.bp && !u.def.factory && u.prog >= 1 && !u.in && u.def.key !== 'layer' && !u.orders.length); }
   nextIdle() { const l = this.idlers(); if (!l.length) return toast('No idle builders'); this.ni = ((this.ni ?? -1) + 1) % l.length; this.select([l[this.ni]]); this.look([l[this.ni]]); }
@@ -128,7 +128,7 @@ export class Hud {
   // ---- simulation events ----------------------------------------------------
   event(e) {
     if (e.t === 'built' && e.owner === this.me) { const u = this.w.byId.get(e.id); if (u && u.def.building) this.snd.ui('done'); } else if (e.t === 'stock' && e.owner === this.me) { toast(`${this.w.byId.get(e.id).def.name}: missile ready`); this.snd.ui('done'); }
-    else if (e.t === 'defeat') { const p = this.w.players[e.owner]; this.falls[e.owner] ||= { text: e.owner === this.me ? 'You had no units or buildings left.' : `${p.name} had no units or buildings left.` }; this.say('', e.owner === this.me ? 'You have been defeated.' : `${p.name} has been defeated.`); if (!this.w.players.some(q => q.team === this.team && q.alive)) { fogU.reveal.value = 1; if (!this.w.over) this.api.over(null); } } else if (e.t === 'comdead') { const text = this.fell(e); this.say('', text); if (this.w.cfg.comEnds) { this.falls[e.owner] = { text, com: 1 }; if (e.owner === this.me) { this.track = false; this.look([e]); } } } else if (e.t === 'over') { fogU.reveal.value = 1; this.api.over(e.team); }
+    else if (e.t === 'defeat') { const p = this.w.players[e.owner]; this.falls[e.owner] ||= { text: e.owner === this.me ? 'You had no units or buildings left.' : `${p.name} had no units or buildings left.` }; this.say('', e.owner === this.me ? 'You have been defeated.' : `${p.name} has been defeated.`); if (!this.w.players.some(q => q.team === this.team && q.alive)) { fogU.reveal.value = 1; if (!this.w.over) this.api.over(null); } } else if (e.t === 'comdead') { const text = this.fell(e); this.say('', text); if (this.w.cfg.comEnds) { this.falls[e.owner] = { text, com: 1 }; if (e.owner === this.me) { this.track = false; this.look([e]); } } else if (e.owner === this.me) { toast('Commander lost, along with the storage it carried. The battle goes on!', true); this.snd.ui('alert'); } } else if (e.t === 'over') { fogU.reveal.value = 1; this.api.over(e.team); }
     else if (e.t === 'noroom' && e.owner === this.me) { toast('No room to set down there', true); this.snd.ui('no'); } else if (e.t === 'shdown' && e.owner === this.me) { toast('Shield down', true); this.snd.ui('alert'); }
     else if (e.t === 'capture' && this.sel.has(e.id)) this.sig = '';
   }
