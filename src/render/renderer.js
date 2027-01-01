@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { DEFS, W_BY_ID } from '../sim/defs.js';
 import { heightAt } from '../sim/map.js';
+import { slots } from '../sim/world.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { getModel } from './models.js';
 import { buildTerrain, patchFog, fogU, SUN } from './terrain.js';
@@ -51,6 +52,22 @@ function unitMaterial() {
       vec3 edge=mix(vec3(.12,.23,.36),vTeam*.55,gT)*rim;
       totalEmissiveRadiance+=vD.y>.5?vec3(0.):edge+vTeam*gT*.17+diffuseColor.rgb*vAux.y*2.4+nano;`);
   }, 'unit');
+}
+// Shield domes: bright at the rim, a slow honeycomb over the top, and a ripple from each hit.
+const DOMES = 24;
+function domeMesh() {
+  const g = new THREE.SphereGeometry(1, 40, 14, 0, 6.2832, 0, 1.62), a = { iTone: 4, iHit: 4 }; for (const k in a) { g.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(DOMES * a[k]), a[k]).setUsage(THREE.DynamicDrawUsage)); }
+  const m = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { time: unitTime },
+    vertexShader: `attribute vec4 iTone,iHit;varying vec3 n,w,l;varying vec4 c,h;void main(){l=position;c=iTone;h=iHit;vec4 p=modelMatrix*instanceMatrix*vec4(position,1.);w=p.xyz;n=normalize(position);gl_Position=projectionMatrix*viewMatrix*p;}`,
+    fragmentShader: `uniform float time;varying vec3 n,w,l;varying vec4 c,h;
+      float hex(vec2 p){p=abs(p);return max(dot(p,vec2(.5,.866)),p.x);}
+      float cell(vec2 p){vec2 r=vec2(1.,1.732),q=mod(p,r)-r*.5,s=mod(p-r*.5,r)-r*.5;return hex(dot(q,q)<dot(s,s)?q:s);}
+      void main(){float f=1.-abs(dot(normalize(cameraPosition-w),n)),k=cell(l.xz/(.35+l.y*.65)*9.);
+      float e=smoothstep(.43,.5,k),band=smoothstep(.12,0.,abs(l.y-fract(time*.09)*1.3)),d=distance(l,h.xyz),hit=h.w*(smoothstep(.16,0.,abs(d-(1.-h.w)*.8))*1.3+smoothstep(.5,0.,d)*.9*(.4+e));
+      float a=pow(f,3.)*.5+.018+e*(.035+.09*band)+smoothstep(.06,0.,l.y)*.35;gl_FragColor=vec4(c.rgb*(a*c.a+hit*(.6+e)),1.);
+      #include <colorspace_fragment>
+      }` }), DOMES); m.frustumCulled = false; m.renderOrder = 4; m.count = 0; return m;
 }
 const unitTime = { value: 0 }, wearTex = { value: null };
 
@@ -175,6 +192,7 @@ export class Renderer {
     this.flash = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffaa55, 0, 40, 1.6); l.userData.life = 0; S.add(l); return l; });
     assets.armour().then(t => { if (t) wearTex.value = t; this.invalidate(); }); this.unitMat = unitMaterial(); this.batches = new Map(); this.wrecks = new Map();
     this.fire = new Particles(S, true); this.smoke = new Particles(S, false);
+    this.dome = domeMesh(); S.add(this.dome);
     this.beams = []; const bg = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
     this.beamMesh = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), 1500); this.beamMesh.frustumCulled = false; this.beamMesh.setColorAt(0, C.setHex(0)); this.beamMesh.renderOrder = 7; S.add(this.beamMesh);
     const mg = new THREE.CylinderGeometry(0.06, 0.13, 0.75, 6).rotateX(Math.PI / 2); this.mslMesh = new THREE.InstancedMesh(mg, new THREE.MeshLambertMaterial({ color: 0xe8e4d8, emissive: 0x443322 }), 500); this.mslMesh.frustumCulled = false; S.add(this.mslMesh);
@@ -290,6 +308,7 @@ export class Renderer {
         } else if (e.k === 'arc') { const [ox, oy, oz] = at[0]; let px = ox, py = oy, pz = oz; for (let i = 1; i <= 8; i++) { const t = i / 8, j = i < 8 ? 0.7 : 0, x = ox + (e.tx - ox) * t + RS(j), y = oy + (e.ty - oy) * t + RS(j), z = oz + (e.tz - oz) * t + RS(j); this.beams.push({ x: px, y: py, z: pz, tx: x, ty: y, tz: z, w: 0.11, col: 0xa8dcff, t: 0, life: 0.22 }); px = x; py = y; pz = z; } this.fire.put(e.tx, e.ty, e.tz, 0, 0, 0, 0.3, 0.6, 1.6, 0x88ccff, 1.4); }
         else if (e.k === 'disrupt') { this.fire.put(...at[0], 0, 0, 0, 0.3, 1, 2, 0xffcc55, 2); this.shake = Math.max(this.shake, 0.12); }
         else if (e.k === 'nuke') { for (let i = 0; i < 40; i++) this.smoke.put(e.x + RS(1.5), e.y, e.z + RS(1.5), RS(3), R(2), RS(3), R(3, 2), 0.8, 3, 0xcfcac0, 0.6); }
+        else if (e.k === 'torp') { for (let i = 0; i < 8; i++) this.smoke.put(e.x + RS(0.3), w.map.water + 0.1, e.z + RS(0.3), RS(1.2), R(1.6, 0.6), RS(1.2), 0.7, 0.15, 0.6, 0xe4f4fa, 0.6, -5); }
         else if (e.k !== 'bomb' && e.k !== 'flame') { const s = (wd.scale || 1) * (e.k === 'shell' ? 0.85 : 0.42); for (const p of at) this.blaze(p, dir, at.length > 1 ? s * 0.8 : s, 0xffd080, e.k !== 'bolt'); }
         if (snd) snd.weapon(e.k, wd, e.x, e.z); break;
       }
@@ -301,9 +320,12 @@ export class Renderer {
         else this.boom(e.x, e.y, e.z, a * 0.42, false);
         if (snd) snd.boom(e.k === 'nuke' ? 6 : a * 0.4, e.x, e.z); break;
       }
+      case 'jump': if (!this.canSee(e.x, e.z)) return; for (let i = 0; i < 12; i++) { const a = i * 0.5236; this.smoke.put(e.x, e.y + 0.15, e.z, Math.cos(a) * 2.6, 0.3, Math.sin(a) * 2.6, 0.8, 0.2, 0.9, 0xa89c88, 0.4, 0, 1.6); } if (snd) snd.jump(e.x, e.z); break;
+      case 'soak': { const v = this.view.get(e.id), u = w.byId.get(e.id); if (!v || !u || !this.canSee(e.x, e.z)) return; const r = u.def.shield.r; v.hit = [(e.x - u.x) / r, (e.y - u.y) / r, (e.z - u.z) / r]; v.hitT = 1; this.fire.put(e.x, e.y, e.z, 0, 0, 0, 0.22, 0.4, 0.9 + Math.min(2, e.d * 0.004), 0x9fe4ff, 1.6); if (snd) snd.soak(e.d, e.x, e.z); break; }
+      case 'shdown': { const u = w.byId.get(e.id); if (!u || !this.canSee(e.x, e.z)) return; const r = u.def.shield.r; for (let i = 0; i < 90; i++) { const a = R(6.283), q = R(1.5), c = Math.cos(q); this.fire.put(e.x + Math.cos(a) * c * r, e.y + Math.sin(q) * r, e.z + Math.sin(a) * c * r, RS(1.5), R(1, -2), RS(1.5), R(0.7, 0.4), 0.5, 0.1, 0x8fdcff, 1.5, -5); } this.light(e.x, e.y + 5, e.z, 160); if (snd) snd.soak(2000, e.x, e.z); break; }
       case 'die': {
-        const d = DEFS[e.def]; this.view.delete(e.id); if (!this.canSee(e.x, e.z) && e.owner !== this.me) return; if (e.how === 'cancel') { for (let i = 0; i < 14; i++) this.fire.put(e.x + RS(d.r), e.y + R(d.h), e.z + RS(d.r), 0, 1, 0, 0.6, 0.25, 0.05, 0x55ff77, 0.9); return; }
-        const s = (d.boom ? d.boom.big : 0) + d.r * (d.building ? 0.75 : 0.95); this.boom(e.x, e.y + d.h * 0.4, e.z, s, true, e); if (d.key === 'com') this.nuke(e.x, e.y, e.z, 0.6); if (snd) snd.boom(1 + s, e.x, e.z); break;
+        const d = DEFS[e.def]; if (e.how === 'cargo') { this.view.delete(e.id); return; } this.view.delete(e.id); if (!this.canSee(e.x, e.z) && e.owner !== this.me) return; if (e.how === 'cancel') { for (let i = 0; i < 14; i++) this.fire.put(e.x + RS(d.r), e.y + R(d.h), e.z + RS(d.r), 0, 1, 0, 0.6, 0.25, 0.05, 0x55ff77, 0.9); return; }
+        const s = (d.trap ? 1.2 : d.boom ? d.boom.big : 0) + d.r * (d.building ? 0.75 : 0.95); this.boom(e.x, e.y + d.h * 0.4, e.z, s, true, e); if (d.key === 'com') this.nuke(e.x, e.y, e.z, 0.6); if (snd) snd.boom(1 + s, e.x, e.z); break;
       }
       case 'fgone': this.dropFeature(e.id); if (e.how === 'burn' && this.canSee(e.x, e.z)) for (let i = 0; i < 6; i++) { this.fire.put(e.x + RS(0.5), e.y + R(1.5), e.z + RS(0.5), 0, 1.4, 0, R(0.8, 0.4), 0.5, 0.9, 0xff8a30, 0.9, 0, 1, R(0.4)); this.smoke.put(e.x, e.y + 1, e.z, RS(0.5), 1.4, RS(0.5), 2.2, 0.4, 1.4, 0x3a3634, 0.5, 0, 1, R(0.8)); } break;
       case 'intercept': this.beams.push({ x: e.fx, y: e.fy + 2, z: e.fz, tx: e.x, ty: e.y, tz: e.z, w: 0.25, col: 0xaaffcc, t: 0, life: 0.7 }); this.boom(e.x, e.y, e.z, 4, false); if (snd) snd.boom(4, e.x, e.z); break;
@@ -359,14 +381,15 @@ export class Renderer {
     if (simSpeed) this.adapt(dt, fps);
     const w = this.world, T = this.time += dt; unitTime.value = fogU.wt.value = T; this.fire.t.value = this.smoke.t.value = T; this.updateCamera(dt); this.updateFog(dt); if (this.scenery) this.scenery.lod(this.dist); if (this.terrain.water) this.terrain.water.material.uniforms.t.value = T;
     const team = w.players[this.me].team, map = w.map, rev = fogU.reveal.value > 0; for (const b of this.batches.values()) b.n = 0; for (const b of this.wrecks.values()) b.n = 0;
-    this.visible.length = 0; let nBlob = 0; const blob = (x, y, z, rx, h, a) => { if (nBlob >= 2000) return; const e = 0.7, n = V.set(heightAt(map, x - e, z) - heightAt(map, x + e, z), 2 * e, heightAt(map, x, z - e) - heightAt(map, x, z + e)).normalize(); Q.setFromUnitVectors(UP, n).multiply(Q2.setFromAxisAngle(UP, h)); M.compose(V2.set(x, y + 0.07, z), Q, scale.set(rx, 1, rx * a)); this.blob.setMatrixAt(nBlob++, M); };
+    this.visible.length = 0; let nBlob = 0, nDome = 0; const blob = (x, y, z, rx, h, a) => { if (nBlob >= 2000) return; const e = 0.7, n = V.set(heightAt(map, x - e, z) - heightAt(map, x + e, z), 2 * e, heightAt(map, x, z - e) - heightAt(map, x, z + e)).normalize(); Q.setFromUnitVectors(UP, n).multiply(Q2.setFromAxisAngle(UP, h)); M.compose(V2.set(x, y + 0.07, z), Q, scale.set(rx, 1, rx * a)); this.blob.setMatrixAt(nBlob++, M); };
     for (const u of w.units) {
-      const vis = rev ? 2 : w.vis(team, u); if (!vis) continue;
-      const x = u.px + (u.x - u.px) * alpha, z = u.pz + (u.z - u.pz) * alpha, y = u.py + (u.y - u.py) * alpha; let v = this.view.get(u.id); if (!v) this.view.set(u.id, v = { phase: 0, bank: 0, rec: 0, nx: 0, nz: 0, spin: Math.random() * 6 });
-      v.x = x; v.y = y; v.z = z; v.vis = vis; if (vis === 2 && !this.inView(u.def, x, y, z)) continue; this.visible.push(u); if (vis === 1) continue;
-      const d = u.def, b = this.batch(this.batches, d.id), h = lerpA(u.ph, u.h, alpha), i = this.addUnit(b, this.colorOf(u.owner), u.prog, 0, y - 0.3, b.model.top + 0.4), sp = Math.sqrt((u.x - u.px) ** 2 + (u.z - u.pz) ** 2) * 20;
+      const car = u.in ? w.byId.get(u.in) : null, vis = rev ? 2 : w.vis(team, car || u); if (!vis || car && vis === 1) continue;
+      let x = u.px + (u.x - u.px) * alpha, z = u.pz + (u.z - u.pz) * alpha; const y = u.py + (u.y - u.py) * alpha; let v = this.view.get(u.id); if (!v) this.view.set(u.id, v = { phase: 0, bank: 0, rec: 0, nx: 0, nz: 0, spin: Math.random() * 6 });
+      if (car) { const [ox, oz] = this.berths(car).get(u.id), h = lerpA(car.ph, car.h, alpha); x += Math.cos(h) * ox + Math.sin(h) * oz; z += Math.cos(h) * oz - Math.sin(h) * ox; } // slung in the gantry
+      v.x = x; v.y = y; v.z = z; v.vis = vis; if (u.def.shield && vis === 2 && nDome < DOMES) { if (u.up || v.hitT > 0) this.putDome(nDome++, u, v, x, y, z, dt); } if (vis === 2 && !this.inView(u.def, x, y, z)) continue; if (!car) this.visible.push(u); if (vis === 1) continue;
+      const d = u.def, b = this.batch(this.batches, d.id), h = lerpA(u.ph, u.h, alpha), i = this.addUnit(b, this.colorOf(u.owner), u.prog, 0, y - 0.3, b.model.top + 0.4), sp = Math.sqrt((u.x - u.px) ** 2 + (u.z - u.pz) ** 2) * (u.jmp || u.in ? 0 : 20);
       if (u.cloaked) b.data.array[i * 4] = 0.35;
-      if (!d.air && d.cls !== 8 && !d.water && y > map.water - 0.2 && this.dist < 150) blob(x, d.building ? heightAt(map, x, z) : y, z, d.r * (d.building ? 1.38 : 1.45), h, 1);
+      if (!d.air && !u.in && d.cls !== 8 && !d.water && y > map.water - 0.2 && this.dist < 150) blob(x, d.building ? heightAt(map, x, z) : y, z, d.r * (d.building ? 1.38 : 1.45), h, 1);
       // Body pose.
       let yy = y; E.set(0, h, 0, 'YXZ');
       if (d.air) { v.bank += ((u.bankT || 0) * (u.flying ? 1 : 0) - v.bank) * Math.min(1, dt * 5); E.z = v.bank; E.x = u.flying && !d.hover ? -0.03 : 0; if (d.hover && u.flying) yy += Math.sin(T * 2 + u.id) * 0.12; yy += 0.15; } else if (d.cls === 8) { E.x = Math.sin(T * 1.1 + u.id) * 0.02; E.z = Math.sin(T * 0.9 + u.id * 2) * 0.03; yy += Math.sin(T * 1.3 + u.id) * 0.06; }
@@ -385,6 +408,7 @@ export class Renderer {
         M2.compose(V, Q2.setFromEuler(E), ONE).premultiply(M); m.setMatrixAt(i, M2);
         if (n[0] === 't') { const k = +n[6]; turrets[k].copy(M2); if (d.weapons.length) { ((v.g ||= [])[k] ||= new THREE.Matrix4()).copy(M2); v.gt = T; } }
       }
+      if (u.jmp) for (const s of [-1, 1]) if (Math.random() < dt * 90) { const q = 0.3 * s, X = x + Math.cos(h) * q - Math.sin(h) * 0.6, Z1 = z - Math.sin(h) * q - Math.cos(h) * 0.6; this.fire.put(X, y + 0.8, Z1, RS(0.5), -5, RS(0.5), 0.22, 0.32, 0.08, d.faction === 'a' ? 0x66bbff : 0xffa050, 1.6); this.smoke.put(X, y + 0.3, Z1, RS(0.4), -1.5, RS(0.4), 0.8, 0.15, 0.6, 0xb8b2a6, 0.3); }
       // Nano spray.
       if (u.nano && u.nanoOn >= w.tick - 2 && this.dist < 130) {
         const t = u.nano.f ? w.features.get(u.nano.id) : w.byId.get(u.nano.id);
@@ -403,7 +427,7 @@ export class Renderer {
       for (const m of b.meshes) { const p = m.userData; if (p.name.startsWith('leg') || p.name === 'rotor' && bl) { m.setMatrixAt(i, M2.makeScale(0, 0, 0)); continue; } if (p.name === 'body') { m.setMatrixAt(i, M); continue; } if (p.name[0] === 'g') { m.setMatrixAt(i, M2.compose(V.set(...p.off), Q2.setFromAxisAngle(V2.set(1, 0, 0), 0.2), ONE).premultiply(turrets[+p.name[3]])); continue; } const s = p.name[0] === 't' ? 0.5 : 0; E.set(0.15, s, 0.1); M2.compose(V.set(p.pivot[0], p.pivot[1] * (DEFS[f.def].cat === 'walker' ? 0.35 : 0.85), p.pivot[2]), Q2.setFromEuler(E), ONE).premultiply(M); m.setMatrixAt(i, M2); if (s) turrets[+p.name[6]].copy(M2); }
       if (Math.random() < dt * 0.6) this.smoke.put(f.x, f.y + 0.8, f.z, 0.3, 1.1, 0, 2.4, 0.3, 1.1, 0x3a3532, 0.35);
     }
-    this.blob.count = nBlob;
+    this.blob.count = nBlob; this.dome.count = nDome; this.dome.visible = nDome > 0; if (nDome) { this.dome.instanceMatrix.needsUpdate = true; this.dome.geometry.attributes.iTone.needsUpdate = this.dome.geometry.attributes.iHit.needsUpdate = true; }
     if (nBlob) {
       this.blob.instanceMatrix.clearUpdateRanges();
       this.blob.instanceMatrix.addUpdateRange(0, nBlob * 16);
@@ -429,6 +453,16 @@ export class Renderer {
     M2.compose(V.set(...p.off), Q2.setFromAxisAngle(V2.set(1, 0, 0), p.el - v[e]), ONE).multiply(M3.makeTranslation(0, -Math.sin(p.el) * back, -Math.cos(p.el) * back)).premultiply(turrets[k]);
     v.g[k].copy(M2); return M2;
   }
+  // Where each passenger hangs under its transport: two small ones abreast, tanks down the middle.
+  berths(c) {
+    const out = new Map(); let row = 0, half = 0; const us = c.cargo.map(id => this.world.byId.get(id)).filter(Boolean).sort((a, b) => b.def.r - a.def.r || a.id - b.id);
+    for (const u of us) { const n = slots(u.def); if (n === 4) { out.set(u.id, [0, 0.8 - row * 1.6]); row += 2; } else if (n === 2) out.set(u.id, [0, 1.6 - row++ * 1.6]); else { out.set(u.id, [half ? 0.55 : -0.55, 1.6 - row * 1.6]); row += half; half ^= 1; } } return out;
+  }
+  // A dome glows in its owner's colour, and dims and reddens as it runs out.
+  putDome(i, u, v, x, y, z, dt) {
+    const s = u.def.shield, k = u.sh / s.max; v.hitT = Math.max(0, (v.hitT || 0) - dt * 2.2); v.up = (v.up ?? (u.up ? 1 : 0)) + ((u.up ? 1 : 0) - (v.up ?? 0)) * Math.min(1, dt * 5); C.setHex(0x5fc8ff).lerp(new THREE.Color(0xff6a3a), Math.max(0, 1 - k * 2.2)).lerp(new THREE.Color(this.colorOf(u.owner)), 0.25);
+    this.dome.setMatrixAt(i, M.makeScale(s.r, s.r, s.r).setPosition(x, y, z)); const { iTone: a, iHit: h } = this.dome.geometry.attributes; a.setXYZW(i, C.r, C.g, C.b, v.up * (0.55 + 0.45 * k)); h.setXYZW(i, ...(v.hit || [0, 1, 0]), v.hitT);
+  }
   colorOf(owner) { return this.colors ? this.colors[owner] : TEAM_COLORS[owner]; }
   projectiles(dt, a) {
     let nb = 0, nm = 0, ns = 0; const w = this.world, B = this.beamMesh, seg = (x, y, z, tx, ty, tz, wd, col, k) => { if (nb >= 1499) return; V.set(tx - x, ty - y, tz - z); const L = V.length(); if (L < 0.01) return; Q.setFromUnitVectors(Z, V.divideScalar(L)); for (const [m, c] of [[1, 0.55], [0.35, 1]]) { M.compose(V2.set(x, y, z), Q, V.set(wd * m, wd * m, L)); B.setMatrixAt(nb, M); C.setHex(col); if (m < 1) C.lerp(new THREE.Color(1, 1, 1), 0.65); B.setColorAt(nb++, C.multiplyScalar(k * c)); } };
@@ -440,7 +474,8 @@ export class Renderer {
       // Ease from the barrel to the simulated path, turning the shell to match the line it is drawn on.
       const path = this.paths.get(s.id), q = path ? 1 - Math.min(1, Math.hypot(X - path.x, Z0 - path.z) / path.L) : 0, vh = Math.hypot(s.vx, s.vz) || 0.01;
       for (const o of q ? path.off : one) { const x = X + o[0] * q * q, y = Y + o[1] * q * q, z = Z0 + o[2] * q * q, turn = q ? 2 * q / path.L * vh : 0, vx = s.vx - o[0] * turn, vyy = s.vy - o[1] * turn, vz = s.vz - o[2] * turn;
-      if (s.k === 'bolt') { const L = Math.hypot(vx, vyy, vz) || 1, l = 0.9 * (wd.scale || 1); seg(x, y, z, x + vx / L * l, y + vyy / L * l, z + vz / L * l, 0.1 * (wd.scale || 1), wd.col, 2); }
+      if (s.k === 'torp') { if (Math.random() < dt * 55) this.smoke.put(x + RS(0.12), w.map.water + 0.08, z + RS(0.12), 0, 0.03, 0, 1.3, 0.16, 0.5, 0xe9f7fc, 0.55); seg(x - vx / vh * 0.8, w.map.water + 0.02, z - vz / vh * 0.8, x, w.map.water + 0.02, z, 0.14, 0xbfefff, 0.5); }
+      else if (s.k === 'bolt') { const L = Math.hypot(vx, vyy, vz) || 1, l = 0.9 * (wd.scale || 1); seg(x, y, z, x + vx / L * l, y + vyy / L * l, z + vz / L * l, 0.1 * (wd.scale || 1), wd.col, 2); }
       else if (s.k === 'disrupt') { for (let i = 0; i < 3; i++) if (Math.random() < dt * 60) { this.fire.put(x + RS(0.4), y + RS(0.3), z + RS(0.4), RS(1), R(1), RS(1), 0.45, 1.1, 0.3, 0xffb03a, 1.4); } this.fire.put(x, y, z, 0, 0, 0, 0.09, 1.2, 1.4, 0xfff0a0, 1.5); }
       else if (s.k === 'flame') { if (Math.random() < dt * 60) this.fire.put(x, y, z, s.vx * 0.3, 0.6, s.vz * 0.3, 0.35, 0.25, 0.85, 0xff9030, 0.9); }
       else if (s.k === 'msl' || s.k === 'nuke' || wd.trail) { const vy = vyy, L = Math.hypot(vx, vy, vz) || 1; Q.setFromUnitVectors(Z, V.set(vx / L, vy / L, vz / L)); const k = s.k === 'nuke' ? 4 : wd.scale || 1; if (nm < 499) { M.compose(V2.set(x, y, z), Q, V.set(k, k, k)); this.mslMesh.setMatrixAt(nm++, M); } if (Math.random() < dt * 60) { this.smoke.put(x, y, z, 0, 0.2, 0, 0.9 * Math.sqrt(k), 0.12 * k, 0.4 * k, 0xd8d4cc, 0.45); this.fire.put(x - vx / L * 0.4 * k, y - vy / L * 0.4 * k, z - vz / L * 0.4 * k, 0, 0, 0, 0.1, 0.25 * k, 0.1, 0xffb050, 1.4); } }

@@ -9,13 +9,15 @@ Slagfront is a real-time strategy game that runs in your browser. Raise an econo
 ## What's in it
 
 - **An economy that flows.** Metal and energy stream in and out every second. Spend faster than you earn and everything you own slows down together.
-- **Two factions**, each with 34 units and 30 buildings. The Accord is fast, light and cheap. The Dominion is slow, armoured and hits hard.
+- **Two factions**, each with 39 units and 33 buildings. The Accord is fast, light and cheap. The Dominion is slow, armoured and hits hard.
 - **Land, sea and air**, with advanced factories that unlock heavier machines.
 - **Radar that matters.** Towers, vehicles, walkers and planes extend your view, and guided missiles hit what your radar can track. Jammers hide you.
 - **Very big guns.** Long-range siege cannon, nuclear missiles, and the interceptors that stop them.
-- **Wreckage worth fighting over.** Reclaim the dead for metal after every battle.
+- **Wreckage worth fighting over.** Reclaim the dead for metal after every battle, or send a salvage walker to bring them back on your side.
 - **Six maps**, from forest passes and coral islands to a lava field and Metal Heart, a world made entirely of metal. Each also comes in a large size with more than twice the ground.
 - **High ground you can read.** Hills are flat-topped plateaus with sheer cliffs. Tanks go up by the ramps. From the top, guns reach further and radar sees over the next ridge. At the bottom, hills block radar and shots.
+- **Ways round a wall.** Transports fly tanks over cliffs and water. Jump-jet walkers leap up plateaus. Submarines hide from everything but sonar, and minelayers seed the ramps.
+- **Shields with a weakness.** A dome stops shells and rockets. Lasers and bombs pass through, tanks can drive in underneath, and heavy fire or a power cut brings it down.
 - **Mouse or touch.** Play on a computer, tablet or phone.
 - **Skirmish** against up to three computer armies on easy, normal or hard. Battles save themselves so you can carry on later.
 - **Online play** for up to four. Host a game, share the code, and rejoin if your connection drops.
@@ -54,6 +56,8 @@ The game draws every screen refresh up to about 60 a second. **Menu → Graphics
 | Shift | Queue orders, or drag a row of buildings |
 | Wheel, arrow keys, middle-drag | Zoom and move the camera |
 | A, W, P, G | Attack, assault-move, patrol, guard |
+| L, U | Load and unload a transport. Right-clicking a transport with units selected also loads them |
+| I | Revive a wreck with a salvage walker |
 | Ctrl+1–9, then 1–9 | Set and recall groups |
 | Space | Pause a skirmish |
 
@@ -85,6 +89,8 @@ Two rules keep online games in sync. Inside `src/sim/`, use `math.js` rather tha
 Because every client simulates the full battle, a modified client could reveal the map. It cannot give orders to another player's units.
 
 `node test/play.mjs <dir>` plays a game with a real mouse, and `node test/touch.mjs <dir>` with fingers on an emulated phone (`SIZE=1180x820` for a tablet). Both save screenshots (needs `npm run build` and `PORT=8099 npm start`).
+
+`node test/orders.mjs <dir>` loads a transport, lays mines and revives a wreck with a real mouse.
 
 `node test/turtle.mjs <map> <seed> <easy|normal|hard>` plays the classic turtle (towers, advanced plant, one big push of heavy tanks) against the computer and prints how it went. Easy is meant to lose to it.
 
