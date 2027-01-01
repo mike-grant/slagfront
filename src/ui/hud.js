@@ -137,9 +137,22 @@ export class Hud {
     if (!d) return this.r.showCover(''); const cx = Math.floor(x / 2), cz = Math.floor(z / 2), q = Math.round(y * 4) / 4; this.r.showCover([d.id, cx, cz, q].join(), () => w.scan(d, cx, cz, q));
   }
   overlay(dt) {
-    const c = this.cx, r = this.r, w = this.w; c.clearRect(0, 0, innerWidth, innerHeight); const P = (x, z, y) => r.project(x, y ?? Math.max(w.map.water, heightAt(w.map, x, z)) + 0.1, z), poly = (pts, st, w = 1.5, fill) => { c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (st) { c.strokeStyle = st; c.lineWidth = w; c.stroke(); } }, ring = (x, z, R, st, dash) => { const p = []; for (let i = 0; i < 64; i++) p.push(P(x + Math.cos(i * 0.09817) * R, z + Math.sin(i * 0.09817) * R)); if (dash) c.setLineDash([6, 5]); poly(p, st, 1.4); c.setLineDash([]); };
+    const c = this.cx, r = this.r, w = this.w; c.clearRect(0, 0, innerWidth, innerHeight); const P = (x, z, y) => r.project(x, y ?? Math.max(w.map.water, heightAt(w.map, x, z)) + 0.1, z), poly = (pts, st, w = 1.5, fill) => { c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]))); c.closePath(); if (fill) { c.fillStyle = fill; c.fill(); } if (st) { c.strokeStyle = st; c.lineWidth = w; c.stroke(); } };
+    // A closed line on the ground, cut to the screen. Zoomed in, a wide ring runs behind the camera and projects to a million pixels of dashes.
+    const loop = (g, st, dash) => {
+      const q = g.map(([x, z]) => P(x, z)), W = innerWidth + 20, H = innerHeight + 20; let ex, ey; c.beginPath();
+      for (let i = 0; i < g.length; i++) {
+        const j = (i + 1) % g.length; let a = q[i], b = q[j]; if (a[2] > 1 && b[2] > 1) continue;
+        if (a[2] > 1 || b[2] > 1) { let f = a[2] > 1 ? g[j] : g[i], h = a[2] > 1 ? g[i] : g[j], e = a[2] > 1 ? b : a; for (let n = 0; n < 8; n++) { const m = [(f[0] + h[0]) / 2, (f[1] + h[1]) / 2], t = P(...m); if (t[2] > 1) h = m; else { f = m; e = t; } } if (a[2] > 1) a = e; else b = e; }
+        const dx = b[0] - a[0], dy = b[1] - a[1]; let t0 = 0, t1 = 1;
+        for (const [d, k] of [[-dx, a[0] + 20], [dx, W - a[0]], [-dy, a[1] + 20], [dy, H - a[1]]]) if (!d) { if (k < 0) t1 = -1; } else if (d < 0) t0 = Math.max(t0, k / d); else t1 = Math.min(t1, k / d);
+        if (t0 > t1) continue; const x = a[0] + dx * t0, y = a[1] + dy * t0; if (x !== ex || y !== ey) c.moveTo(x, y); c.lineTo(ex = a[0] + dx * t1, ey = a[1] + dy * t1);
+      }
+      if (dash) c.setLineDash([6, 5]); c.strokeStyle = st; c.lineWidth = 1.4; c.stroke(); c.setLineDash([]);
+    };
+    const ring = (x, z, R, st, dash) => { const p = []; for (let i = 0; i < 64; i++) p.push([x + Math.cos(i * 0.09817) * R, z + Math.sin(i * 0.09817) * R]); loop(p, st, dash); };
     // A gun's reach, stretched where the ground falls away below it.
-    const reach = (x, y, z, R, st, dash) => { const p = []; for (let i = 0; i < 120; i++) { const a = i * Math.PI / 60, at = R => [x + Math.cos(a) * R, z + Math.sin(a) * R]; let k = 2; while (k && w.above({ y }, w.ground(...at(R * (1 + k * 0.1)))) < k) k--; p.push(P(...at(R * (1 + k * 0.1)))); } if (dash) c.setLineDash([6, 5]); poly(p, st, 1.4); c.setLineDash([]); };
+    const reach = (x, y, z, R, st, dash) => { const p = []; for (let i = 0; i < 120; i++) { const a = i * Math.PI / 60, at = R => [x + Math.cos(a) * R, z + Math.sin(a) * R]; let k = 2; while (k && w.above({ y }, w.ground(...at(R * (1 + k * 0.1)))) < k) k--; p.push(at(R * (1 + k * 0.1))); } loop(p, st, dash); };
     this.cover();
     const icons = r.dist > 150;
     for (const u of r.visible) {
