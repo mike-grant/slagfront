@@ -319,7 +319,7 @@ export class World {
       case 'repair': if (live && tgt.team === p.team) for (const u of us) if (u.def.bp && !u.def.factory && u !== tgt) give(u, { t: 'repair', id: tgt.id }); break;
       case 'reclaim':
         for (const u of us) if (u.def.bp && !u.def.factory) {
-          if (c.f && this.features.has(c.id)) give(u, { t: 'reclaim', id: c.id, f: 1 }); else if (!c.f && live && tgt !== u && tgt.team === p.team && tgt.owner === pi) give(u, { t: 'reclaim', id: tgt.id });
+          if (c.f && this.features.has(c.id)) give(u, { t: 'reclaim', id: c.id, f: 1 }); else if (!c.f && live && tgt !== u && tgt.id !== p.com && tgt.owner === pi) give(u, { t: 'reclaim', id: tgt.id });
         } break;
       case 'revive': if (revivable(this.features.get(c.id))) for (const u of us) if (u.def.revive) give(u, { t: 'revive', id: c.id, f: 1 }); break;
       case 'load': { // riders onto the transport clicked, the unit clicked into a selected transport, or everyone selected together
@@ -1040,7 +1040,7 @@ export class World {
       if (over < 0.8 && !u.flying && !u.in && !wet && d.m >= 15 && how !== 'selfd' && !d.inert) this.addFeature(this.nextF++, 'wreck', u.x, u.z, Math.round(d.m * (over < 0.3 ? 0.55 : 0.3)), 0, d.hp * 0.6 + 100, { r: d.r, h: u.h, def: d.id });
     }
     if (d.key === 'com' && u.id === p.com) {
-      this.ev.push({ t: 'comdead', owner: u.owner });
+      this.ev.push({ t: 'comdead', owner: u.owner, by: by ?? -1, src: src ? src.def.id : '', how: u.in ? 'cargo' : how, x: u.x, z: u.z });
       if (this.cfg.comEnds) this.defeat(p);
     }
   }

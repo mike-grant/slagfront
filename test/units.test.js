@@ -58,3 +58,11 @@ test('a salvage walker revives an enemy wreck as its own', () => {
 test('a battle with every new machine survives saving', () => {
   const w = field(0), c = add(w, 'a_lifter', 0, 60, 96), t = add(w, 'a_tank', 0, 62, 96); power(w, 0, 30, 60); add(w, 'a_shield', 0, 50.5, 90.5); add(w, 'a_trap', 0, 70.5, 90.5); w.command(0, { c: 'load', id: c.id, u: [t.id] }); run(w, 15); assert.equal(c.cargo.length, 1); const s = freeze(w), r = thaw(structuredClone(s)); r.map = w.map; r.fh = w.fh; assert.equal(r.hash(), w.hash()); for (const q of [w, r]) { q.command(0, { c: 'unload', u: [c.id], x: 90, z: 96 }); run(q, 20); } assert.equal(r.hash(), w.hash()); assert.equal(r.byId.get(c.id).cargo.length, 0);
 });
+
+test('your own Commander cannot be recycled by your builders', () => { const w = mk(), c = w.byId.get(w.players[0].com), b = add(w, 'a_wcon', 0, c.x + 4, c.z); w.command(0, { c: 'reclaim', u: [b.id], id: c.id }); assert.equal(b.orders.length, 0); });
+test('a Commander\'s death says who did it and how', () => {
+  const end = f => { const w = mk(), c = w.byId.get(w.players[0].com); f(w, c); return w.ev.find(e => e.t === 'comdead'); };
+  let e = end((w, c) => w.damage(c, 99999, add(w, 'd_tank', 1, c.x + 5, c.z))); assert.deepEqual([e.owner, e.by, e.src, e.how], [0, 1, 'd_tank', 'dead']);
+  e = end((w, c) => w.kill(c, null, 'selfd')); assert.deepEqual([e.by, e.src, e.how], [-1, '', 'selfd']);
+  e = end((w, c) => { const t = add(w, 'a_lifter', 0, c.x, c.z); w.board(t, c); t.flying = true; w.damage(t, 99999, add(w, 'd_aa', 1, c.x + 9, c.z)); }); assert.deepEqual([e.by, e.src, e.how], [1, 'd_aa', 'cargo']);
+});
